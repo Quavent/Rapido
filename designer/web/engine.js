@@ -5,6 +5,8 @@ const Engine = (() => {
   const STYLES = ['Regular', 'Bold', 'Italic', 'BoldItalic'];
   // Aynı harf genişliklerine sahip açık lisanslı karşılıklar.
   const TWINS = { 'Times New Roman': 'Tinos', 'Courier New': 'Cousine' };
+  // Derleme, betik adresine ?v=... ekler; motor dosyası da aynı sürümle istenir.
+  const version = document.currentScript?.src ? new URL(document.currentScript.src).search : '';
   let instance = null, loaded = new Set(), files = new Map();
   const userFonts = [];
 
@@ -14,7 +16,7 @@ const Engine = (() => {
       const task = (async () => {
         const embedded = document.getElementById('file:' + path);
         if (embedded) return Uint8Array.from(atob(embedded.textContent.trim()), c => c.charCodeAt(0));
-        const response = await fetch(path);
+        const response = await fetch(path + (path.endsWith('.wasm') ? version : ''));
         if (!response.ok) throw new Error(say('{0} indirilemedi ({1}).', path, response.status));
         return new Uint8Array(await response.arrayBuffer());
       })();
