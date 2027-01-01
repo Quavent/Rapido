@@ -2,7 +2,7 @@
 
 **Open source report designer and PDF report engine that runs entirely in the browser. Imports FastReport .NET `.frx` files.**
 
-[Türkçe README](README.tr.md)
+**[Try it online](https://rapido.quavent.com/app/designer/?example)** · [Website](https://rapido.quavent.com) · [Türkçe README](README.tr.md)
 
 ![Rapido report designer showing a grouped payment report with totals](docs/designer.png)
 
@@ -25,7 +25,7 @@ Not there yet: calculated expressions, conditional formatting, tables/matrix, ch
 
 ## Try the designer
 
-You need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org).
+Use it online at [rapido.quavent.com/app/designer](https://rapido.quavent.com/app/designer/), or build it yourself. To build, you need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org).
 
 ```sh
 git clone https://github.com/Quavent/Rapido.git

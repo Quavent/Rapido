@@ -2,7 +2,7 @@
 
 **Tamamen tarayıcıda çalışan açık kaynak rapor tasarımcısı ve PDF rapor motoru. FastReport .NET `.frx` dosyalarını içeri aktarır.**
 
-[English README](README.md)
+**[Tarayıcıda dene](https://rapido.quavent.com/app/designer/?example)** · [Site](https://rapido.quavent.com/tr/) · [English README](README.md)
 
 ![Gruplu ve toplamlı ödeme raporunu gösteren Rapido rapor tasarımcısı](docs/tasarimci.png)
 
@@ -25,7 +25,7 @@ Henüz yok: hesaplamalı ifadeler, koşullu biçim, tablo/matrix, grafik, Excel/
 
 ## Tasarımcıyı dene
 
-[Rust](https://rustup.rs) ve [Node.js](https://nodejs.org) gerekir.
+[rapido.quavent.com/app/designer](https://rapido.quavent.com/app/designer/) adresinde kullan veya kendin derle. Derlemek için [Rust](https://rustup.rs) ve [Node.js](https://nodejs.org) gerekir.
 
 ```sh
 git clone https://github.com/Quavent/Rapido.git
