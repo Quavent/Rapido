@@ -9,9 +9,13 @@ on:
         type: string
         default: ''
       publish:
-        description: Publish to NuGet, npm and PyPI (cannot be undone)
+        description: Publish to the registries below (cannot be undone)
         type: boolean
         default: false
+      registries:
+        description: Where to publish
+        type: string
+        default: nuget npm pypi
 permissions:
   contents: read
 concurrency:
@@ -184,7 +188,7 @@ jobs:
 
   nuget:
     needs: test
-    if: inputs.publish
+    if: inputs.publish && contains(inputs.registries, 'nuget')
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -206,7 +210,7 @@ jobs:
 
   npm:
     needs: [version, test]
-    if: inputs.publish
+    if: inputs.publish && contains(inputs.registries, 'npm')
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -226,7 +230,7 @@ jobs:
 
   pypi:
     needs: test
-    if: inputs.publish
+    if: inputs.publish && contains(inputs.registries, 'pypi')
     runs-on: ubuntu-latest
     permissions:
       id-token: write

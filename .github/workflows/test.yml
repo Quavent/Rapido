@@ -89,5 +89,5 @@ jobs:
           } > notes.md
           gh release create "$next" --target "$GITHUB_SHA" --title "Rapido $next" --notes-file notes.md out/*
           echo "Released $next" >> "$GITHUB_STEP_SUMMARY"
-          # Packages follow the release once the registries are set up (repository variable PUBLISH_PACKAGES=true).
-          if [ "$PUBLISH_PACKAGES" = true ]; then gh workflow run publish.yml --ref main -f tag="$next" -f publish=true; fi
+          # Packages follow the release to the registries named in the repository variable PUBLISH_PACKAGES, for example "nuget npm".
+          if [ -n "$PUBLISH_PACKAGES" ]; then gh workflow run publish.yml --ref main -f tag="$next" -f publish=true -f registries="$PUBLISH_PACKAGES"; fi
