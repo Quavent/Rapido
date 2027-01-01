@@ -1,0 +1,791 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const PX = 96 / 25.4, PT = 25.4 / 72, GRID = 0.5;
+const round = (v, step = 0.01) => Math.round(v / step) * step;
+const mm = v => +round(v).toFixed(2);
+const BANDS = { reportTitle: 'Rapor başlığı', pageHeader: 'Sayfa başlığı', columnHeader: 'Sütun başlığı', groupHeader: 'Grup başlığı', data: 'Veri', groupFooter: 'Grup altı', reportSummary: 'Rapor özeti', columnFooter: 'Sütun altı', pageFooter: 'Sayfa altı' };
+const TYPES = { string: 'metin', integer: 'tam sayı', number: 'sayı', boolean: 'evet/hayır', datetime: 'tarih', image: 'resim', bytes: 'veri' };
+const TOOLS = { text: 'Metin', image: 'Resim', shape: 'Şekil', barcode: 'Barkod' };
+const CODES = { qr: 'Karekod', code128: 'Code128', ean13: 'EAN-13', ean8: 'EAN-8', code39: 'Code39', itf: 'ITF' };
+
+let doc, assets = {}, data = null, fileHandle = null, fileName = '';
+let pageIndex = 0, zoom = 1, selection = [], selectedBand = null, clipboard = [];
+let undo = [], redo = [], savedState = '';
+
+// ---- belge -----------------------------------------------------------------
+
+const blank = () => ({
+  qrpt: '0.1', name: 'Yeni rapor', data: {},
+  numbers: { decimal: ',', group: '.' },
+  defaults: { text: { font: { family: 'Arial', size: 10 }, padding: [0, 0.5, 0, 0.5] } },
+  pages: [{ name: 'Sayfa1', size: [210, 297], margins: [10, 10, 10, 10], bands: [
+    { type: 'pageHeader', name: 'SayfaBasligi', height: 20, elements: [] },
+    { type: 'data', name: 'Veri', height: 10, elements: [] },
+    { type: 'pageFooter', name: 'SayfaAlti', height: 10, elements: [] },
+  ] }],
+});
+const page = () => doc.pages[pageIndex];
+const printable = () => page().size[0] - page().margins[1] - page().margins[3];
+const snapshot = () => JSON.stringify(doc);
+const defaultsText = () => ({ font: { family: 'Arial', size: 10 }, padding: [0, 0, 0, 0], inset: 0, ...doc.defaults?.text });
+
+/** Bantlar basılma sırasıyla; gruplar veri bandını sarar. */
+function bandList(p = page()) {
+  const out = [], of = t => p.bands.filter(b => b.type === t);
+  const add = (band, remove, extra) => out.push({ band, remove, ...extra });
+  const plain = t => of(t).forEach(b => add(b, () => p.bands.splice(p.bands.indexOf(b), 1)));
+  ['reportTitle', 'pageHeader', 'columnHeader'].forEach(plain);
+  for (const d of of('data')) {
+    const groups = d.groups ?? [];
+    for (const g of groups) if (g.header) add(g.header, () => delete g.header, { group: g });
+    add(d, () => p.bands.splice(p.bands.indexOf(d), 1));
+    for (const g of [...groups].reverse()) if (g.footer) add(g.footer, () => delete g.footer, { group: g });
+  }
+  ['reportSummary', 'columnFooter', 'pageFooter'].forEach(plain);
+  return out;
+}
+const allBands = () => doc.pages.flatMap(p => bandList(p).map(x => x.band));
+const bandOf = el => bandList().find(x => x.band.elements.includes(el))?.band;
+
+function uniqueName(prefix) {
+  const names = new Set(allBands().flatMap(b => [b.name, ...b.elements.map(e => e.name)]));
+  for (let i = 1; ; i++) if (!names.has(prefix + i)) return prefix + i;
+}
+
+/** Tek bir geri alınabilir değişiklik. */
+function edit(change) {
+  const before = snapshot();
+  change();
+  commit(before);
+}
+function commit(before) {
+  if (snapshot() !== before) { undo.push(before); if (undo.length > 200) undo.shift(); redo = []; status(''); }
+  render();
+}
+function travel(from, to) {
+  if (!from.length) return;
+  const names = selection.map(e => e.name), band = selectedBand?.name;
+  to.push(snapshot());
+  doc = JSON.parse(from.pop());
+  pageIndex = Math.min(pageIndex, doc.pages.length - 1);
+  selection = bandList().flatMap(x => x.band.elements).filter(e => names.includes(e.name));
+  selectedBand = bandList().find(x => x.band.name === band)?.band ?? null;
+  render();
+}
+
+function load(text, name) {
+  const next = JSON.parse(text.replace(/^\uFEFF/, ''));
+  if (next.qrpt !== '0.1' || !Array.isArray(next.pages) || !next.pages.length) throw new Error('Bu dosya desteklenen bir .qrpt raporu değil.');
+  assets = next.assets ?? {};
+  delete next.assets; // geri alma geçmişi büyük resimleri tekrar tekrar saklamasın
+  doc = next; fileName = name; pageIndex = 0; selection = []; selectedBand = null; undo = []; redo = [];
+  savedState = snapshot();
+  fit();
+  Engine.fonts(usedFonts()).catch(() => {}); // önizleme beklemesin; hata varsa orada gösterilir
+}
+const usedFonts = () => [defaultsText().font, ...allBands().flatMap(b => b.elements.map(e => e.font)).filter(Boolean)];
+function serialize() {
+  const used = new Set(allBands().flatMap(b => b.elements.map(e => e.asset)));
+  const kept = Object.fromEntries(Object.entries(assets).filter(([id]) => used.has(id)));
+  return JSON.stringify(Object.keys(kept).length ? { ...doc, assets: kept } : doc, null, 2) + '\n';
+}
+
+// ---- çizim -----------------------------------------------------------------
+
+function h(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'style') Object.assign(e.style, v);
+    else if (k === 'data') Object.assign(e.dataset, v);
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...children);
+  return e;
+}
+const S = v => v * PX * zoom + 'px';
+let views = new Map();
+
+function render() {
+  renderPaper();
+  renderFields();
+  renderPanel();
+  $('undo').disabled = !undo.length;
+  $('redo').disabled = !redo.length;
+  $('zoom').value = Math.round(zoom * 100) + '%';
+  const dirty = snapshot() !== savedState;
+  $('title').textContent = (fileName || doc.name + '.qrpt') + (dirty ? ' • kaydedilmedi' : '');
+  document.title = (dirty ? '• ' : '') + doc.name + ' – Rapido';
+}
+
+function renderPaper() {
+  const p = page(), paper = $('paper');
+  views = new Map();
+  let y = p.margins[0];
+  const nodes = bandList().map(({ band, group }) => {
+    const node = renderBand(band, y, group);
+    y += band.height;
+    return node;
+  });
+  Object.assign(paper.style, { width: S(p.size[0]), height: S(Math.max(p.size[1], y + p.margins[2])) });
+  paper.replaceChildren(...nodes);
+}
+
+function renderBand(band, top, group) {
+  const label = group ? `${BANDS[band.type]}: ${group.by.split('.')[1]}` : BANDS[band.type];
+  const node = h('div', { className: 'band' + (selectedBand === band ? ' selected' : ''), style: { left: S(page().margins[3]), top: S(top), width: S(printable()), height: S(band.height) } });
+  node.append(h('button', { className: 'tag', title: `${label} (${band.name})`, style: { right: `calc(100% + ${S(page().margins[3])})` }, onclick: () => selectBand(band) }, label));
+  if (band.columns > 1) node.append(h('div', { className: 'column-end', style: { left: S(printable() / band.columns) } }));
+  if (band.border) {
+    const frame = h('div', { style: { position: 'absolute', top: 0, left: 0, height: '100%', width: S(printable() / (band.columns ?? 1)), pointerEvents: 'none' } });
+    drawBorder(frame, band.border);
+    node.append(frame);
+  }
+  node.append(...band.elements.map(renderElement));
+  const grow = h('div', { className: 'grow', title: 'Yüksekliği değiştir' });
+  grow.onpointerdown = e => {
+    if (e.button) return;
+    e.stopPropagation();
+    const before = snapshot(), from = band.height;
+    drag(e, (dx, dy, ev) => { band.height = Math.max(0, mm(ev.altKey ? from + dy : round(from + dy, GRID))); renderPaper(); }, () => commit(before));
+  };
+  node.append(grow);
+  node.onpointerdown = e => { if (!e.button && e.target === node) startMarquee(e, band, node); };
+  views.set(band, { node, top });
+  return node;
+}
+
+function drawBorder(node, border) {
+  for (const side of border?.sides ?? []) node.style['border' + side[0].toUpperCase() + side.slice(1)] = `${Math.max(1, border.width * PX * zoom)}px solid ${border.color}`;
+}
+
+function renderElement(el) {
+  const [x, y, w, hh] = el.box;
+  const node = h('div', { className: 'el' + (selection.includes(el) ? ' selected' : ''), title: el.name, style: { left: S(x), top: S(y), width: S(w), height: S(hh) } });
+  if (el.type === 'text') node.append(renderText(el));
+  else if (el.type === 'image') {
+    const a = assets[el.asset];
+    if (a && !el.field) node.append(h('img', { src: `data:${a.type};base64,${a.data}`, alt: '', style: { objectFit: { fill: 'fill', none: 'none', center: 'none' }[el.fit] ?? 'contain' } }));
+    else node.append(h('div', { className: 'note' }, el.field ? `{${el.field}}` : 'Resim seç'));
+  } else if (el.type === 'shape') {
+    Object.assign(node.style, { border: `${Math.max(1, el.stroke.width * PX * zoom)}px solid ${el.stroke.color}`, borderRadius: el.shape === 'ellipse' ? '50%' : '0' });
+  } else if (el.type === 'barcode') node.append(renderCode(el));
+  if (el.type !== 'shape') drawBorder(node, el.border);
+  node.onpointerdown = e => startMove(e, el);
+  node.ondblclick = () => { if (el.type === 'text') editInline(el, node); };
+  if (selection.length === 1 && selection[0] === el) {
+    for (const [hx, hy] of [[0, 0], [.5, 0], [1, 0], [1, .5], [1, 1], [.5, 1], [0, 1], [0, .5]]) {
+      const cursor = hx === .5 ? 'ns' : hy === .5 ? 'ew' : hx === hy ? 'nwse' : 'nesw';
+      const handle = h('div', { className: 'handle', data: { h: `${hx},${hy}` }, style: { left: hx * 100 + '%', top: hy * 100 + '%', cursor: cursor + '-resize' } });
+      handle.onpointerdown = e => startResize(e, el, hx, hy);
+      node.append(handle);
+    }
+  }
+  views.set(el, { node });
+  return node;
+}
+
+function renderText(el) {
+  const d = defaultsText(), f = el.font ?? d.font, size = f.size * PT, [t, r, b, l] = d.padding, inset = (d.inset ?? 0) * size;
+  const line = [f.underline && 'underline', f.strikeout && 'line-through'].filter(Boolean).join(' ');
+  const inner = h('div', { style: { textAlign: el.align ?? 'left' } });
+  for (const part of el.text.split(/(\{[^{}]+\})/)) inner.append(/^\{[^{}]+\}$/.test(part) ? h('span', { className: 'token' }, part) : part);
+  return h('div', { className: 'text', style: {
+    padding: [t, r + inset, b, l + inset].map(S).join(' '), justifyContent: { middle: 'center', bottom: 'flex-end' }[el.valign] ?? 'flex-start',
+    font: `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${size * PX * zoom}px "${f.family.replace(/["\\]/g, '')}", ${{ 'Times New Roman': 'Tinos', 'Courier New': 'Cousine' }[f.family] ?? 'Arimo'}`,
+    textDecoration: line || 'none', color: el.color ?? '#000', whiteSpace: el.wrap === false ? 'pre' : 'pre-wrap',
+  } }, inner);
+}
+
+/** Yaklaşık görünüm; gerçek barkodu motor basar. */
+function renderCode(el) {
+  const qr = el.kind === 'qr', ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  const rect = (x, y, w, hh, fill = el.color ?? '#000') => { const r = document.createElementNS(ns, 'rect'); for (const [k, v] of Object.entries({ x, y, width: w, height: hh, fill })) r.setAttribute(k, v); svg.append(r); };
+  const label = el.showText !== false;
+  svg.setAttribute('viewBox', qr ? '0 0 29 ' + (label ? 33 : 29) : '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', qr ? 'xMinYMin meet' : 'none');
+  if (qr) {
+    for (let i = 0; i < 441; i++) { const x = i % 21, y = i / 21 | 0; if ((x * 7 + y * 13 + x * y) % 3 === 0 && !(x < 8 && (y < 8 || y > 12)) && !(x > 12 && y < 8)) rect(4 + x, 4 + y, 1, 1); }
+    for (const [x, y] of [[4, 4], [18, 4], [4, 18]]) { rect(x, y, 7, 7); rect(x + 1, y + 1, 5, 5, '#fff'); rect(x + 2, y + 2, 3, 3); }
+  } else for (let i = 0, x = 0; x < 98; i++) { const w = 1 + (i * 7 % 3); rect(x, 0, w, label ? 78 : 100); x += w + 1 + (i * 5 % 3); }
+  const box = h('div', {}, svg);
+  if (label) box.append(h('div', { style: { position: 'absolute', bottom: '0', width: '100%', textAlign: 'center', fontSize: S(3), lineHeight: '1', background: '#fffc', whiteSpace: 'nowrap', overflow: 'hidden' } }, el.text));
+  return box;
+}
+
+// ---- fare ------------------------------------------------------------------
+
+function drag(start, move, end) {
+  start.preventDefault();
+  const x = start.clientX, y = start.clientY, s = PX * zoom;
+  const onMove = e => move((e.clientX - x) / s, (e.clientY - y) / s, e);
+  const stop = e => {
+    removeEventListener('pointermove', onMove); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop);
+    document.querySelectorAll('.guide').forEach(g => g.remove());
+    end(e);
+  };
+  addEventListener('pointermove', onMove); addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
+}
+
+function select(elements, band = null) {
+  selection = elements; selectedBand = band;
+  render();
+}
+const selectBand = band => select([], band);
+
+function startMove(e, el) {
+  if (e.button || e.target.closest('textarea')) return;
+  e.stopPropagation();
+  blurPanel();
+  if (e.shiftKey || e.ctrlKey || e.metaKey) return select(selection.includes(el) ? selection.filter(x => x !== el) : [...selection, el]);
+  if (!selection.includes(el)) select([el]);
+  $('stage').focus({ preventScroll: true });
+  const before = snapshot(), from = new Map(selection.map(x => [x, [...x.box]])), band = bandOf(el);
+  let moved = false;
+  drag(e, (dx, dy, ev) => {
+    if (!moved && Math.hypot(dx, dy) * zoom < 0.6) return;
+    moved = true;
+    const o = from.get(el);
+    let x = o[0] + dx, y = o[1] + dy;
+    if (!ev.altKey) [x, y] = snap(band, x, y, o[2], o[3]);
+    for (const [item, b] of from) { item.box[0] = mm(b[0] + x - o[0]); item.box[1] = mm(b[1] + y - o[1]); place(item); }
+  }, ev => {
+    if (moved) dropIntoBand([...from.keys()], ev.clientY);
+    if (moved) commit(before);
+  });
+}
+
+function place(el) {
+  const s = views.get(el).node.style;
+  [s.left, s.top, s.width, s.height] = el.box.map(S);
+}
+
+/** Bandın dışında bırakılan nesneler, imlecin altındaki banda geçer. */
+function dropIntoBand(elements, clientY) {
+  const y = (clientY - $('paper').getBoundingClientRect().top) / (PX * zoom);
+  const target = bandList().find(({ band }) => { const t = views.get(band).top; return y >= t && y < t + band.height; })?.band;
+  if (!target) return;
+  for (const el of elements) {
+    const source = bandOf(el);
+    if (source === target) continue;
+    source.elements.splice(source.elements.indexOf(el), 1);
+    el.box[1] = mm(el.box[1] + views.get(source).top - views.get(target).top);
+    target.elements.push(el);
+  }
+}
+
+/** Önce diğer nesnelerin kenarlarına, yoksa ızgaraya oturtur. */
+function snap(band, x, y, w, hh) {
+  document.querySelectorAll('.guide').forEach(g => g.remove());
+  const width = printable() / (band.columns ?? 1), others = band.elements.filter(e => !selection.includes(e));
+  const xs = [0, width / 2, width, ...others.flatMap(({ box: b }) => [b[0], b[0] + b[2] / 2, b[0] + b[2]])];
+  const ys = [0, band.height / 2, band.height, ...others.flatMap(({ box: b }) => [b[1], b[1] + b[3] / 2, b[1] + b[3]])];
+  const best = (v, size, lines) => {
+    let hit = null;
+    for (const line of lines) for (const at of [0, size / 2, size]) {
+      const d = line - (v + at);
+      if (Math.abs(d) * zoom < 0.8 && (!hit || Math.abs(d) < Math.abs(hit.d))) hit = { d, line };
+    }
+    return hit;
+  };
+  const a = best(x, w, xs), b = best(y, hh, ys), node = views.get(band).node;
+  if (a) node.append(h('div', { className: 'guide', style: { left: S(a.line), top: 0, bottom: 0, width: '1px' } }));
+  if (b) node.append(h('div', { className: 'guide', style: { top: S(b.line), left: 0, right: 0, height: '1px' } }));
+  return [a ? x + a.d : round(x, GRID), b ? y + b.d : round(y, GRID)];
+}
+
+function startResize(e, el, hx, hy) {
+  if (e.button) return;
+  e.stopPropagation();
+  const before = snapshot(), [x, y, w, hh] = el.box;
+  drag(e, (dx, dy, ev) => {
+    const g = v => ev.altKey ? v : round(v, GRID);
+    let l = x, t = y, r = x + w, b = y + hh;
+    if (hx === 0) l = Math.min(g(x + dx), r - 1); if (hx === 1) r = Math.max(g(r + dx), l + 1);
+    if (hy === 0) t = Math.min(g(y + dy), b - 1); if (hy === 1) b = Math.max(g(b + dy), t + 1);
+    el.box = [l, t, r - l, b - t].map(mm);
+    place(el);
+  }, () => commit(before));
+}
+
+function startMarquee(e, band, node) {
+  blurPanel();
+  $('stage').focus({ preventScroll: true });
+  const rect = node.getBoundingClientRect(), s = PX * zoom, x = (e.clientX - rect.left) / s, y = (e.clientY - rect.top) / s;
+  const box = h('div', { className: 'guide', style: { opacity: .2 } });
+  node.append(box);
+  let area = null;
+  drag(e, (dx, dy) => {
+    area = [Math.min(x, x + dx), Math.min(y, y + dy), Math.abs(dx), Math.abs(dy)];
+    [box.style.left, box.style.top, box.style.width, box.style.height] = area.map(S);
+  }, () => {
+    const hit = area && Math.hypot(area[2], area[3]) > 1 ? band.elements.filter(({ box: b }) => b[0] < area[0] + area[2] && b[0] + b[2] > area[0] && b[1] < area[1] + area[3] && b[1] + b[3] > area[1]) : [];
+    hit.length ? select(hit) : selectBand(band);
+  });
+}
+
+function editInline(el, node) {
+  const input = h('textarea', { value: el.text, 'aria-label': 'Metin' });
+  input.onpointerdown = e => e.stopPropagation();
+  let done = false;
+  const finish = keep => { if (done) return; done = true; if (keep) edit(() => { el.text = input.value; }); else render(); };
+  input.onblur = () => finish(true);
+  input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') finish(false); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finish(true); };
+  node.append(input);
+  input.focus(); input.select();
+}
+
+// ---- ekleme ----------------------------------------------------------------
+
+function create(type, field) {
+  const names = { text: 'Metin', image: 'Resim', shape: 'Sekil', barcode: 'Barkod' };
+  const base = { type, name: uniqueName(names[type]) };
+  if (type === 'text') return { ...base, box: [0, 0, 40, 6], text: field ? `{${field}}` : 'Metin' };
+  if (type === 'image') return { ...base, box: [0, 0, 20, 20], fit: 'contain', ...(field && { field }) };
+  if (type === 'shape') return { ...base, box: [0, 0, 30, 15], shape: 'rectangle', stroke: { color: '#000000', width: 0.26 } };
+  return { ...base, box: [0, 0, 25, 25], kind: 'qr', text: field ? `{${field}}` : '12345678' };
+}
+function insert(el, band, x = 0, y = 0) {
+  if (!band) return status('Önce bir bant ekle.', true);
+  edit(() => { el.box[0] = mm(round(x, GRID)); el.box[1] = mm(round(y, GRID)); band.elements.push(el); selection = [el]; selectedBand = null; });
+}
+const targetBand = () => selectedBand ?? (selection[0] && bandOf(selection[0])) ?? bandList().find(x => x.band.type === 'data')?.band ?? bandList()[0]?.band;
+
+function fieldKind(path) { const [s, f] = path.split('.'); return doc.data[s]?.fields[f]?.type; }
+
+const stage = $('stage');
+stage.ondragover = e => { if ([...e.dataTransfer.types].includes('text/quavent')) e.preventDefault(); };
+stage.ondrop = e => {
+  const raw = e.dataTransfer.getData('text/quavent');
+  if (!raw) return;
+  e.preventDefault();
+  const { type, field } = JSON.parse(raw), s = PX * zoom;
+  const hit = bandList().find(({ band }) => { const r = views.get(band).node.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom; });
+  if (!hit) return status('Nesneyi bir bandın üstüne bırak.', true);
+  const r = views.get(hit.band).node.getBoundingClientRect();
+  insert(create(type, field), hit.band, (e.clientX - r.left) / s, (e.clientY - r.top) / s);
+  if (field && hit.band.type === 'data' && !hit.band.source) edit(() => { hit.band.source = field.split('.')[0]; });
+};
+stage.onpointerdown = e => { if (e.target === stage || e.target === $('paper')) { blurPanel(); select([]); } };
+
+for (const [type, label] of Object.entries(TOOLS)) {
+  const b = h('button', { draggable: true, onclick: () => insert(create(type), targetBand(), 5, 1) }, label);
+  b.ondragstart = e => e.dataTransfer.setData('text/quavent', JSON.stringify({ type }));
+  $('tools').append(b);
+}
+$('addBand').append(h('option', { value: '' }, 'seç…'), ...Object.entries(BANDS).filter(([k]) => !k.startsWith('group')).map(([value, t]) => h('option', { value }, t)));
+$('addBand').onchange = e => {
+  const type = e.target.value;
+  e.target.value = '';
+  if (!type) return;
+  edit(() => { const band = { type, name: uniqueName('Bant'), height: 10, elements: [] }; page().bands.push(band); selection = []; selectedBand = band; });
+};
+
+// ---- veri ------------------------------------------------------------------
+
+function renderFields() {
+  const open = new Set([...document.querySelectorAll('.source:not([open]) > summary')].map(s => s.textContent));
+  $('fields').replaceChildren(...Object.entries(doc.data).map(([source, { fields }]) => {
+    const box = h('details', { className: 'source', open: !open.has(source) }, h('summary', {}, source));
+    for (const [name, f] of Object.entries(fields)) {
+      const path = `${source}.${name}`, type = f.type === 'image' ? 'image' : 'text';
+      const row = h('div', { className: 'field', draggable: true, tabIndex: 0, title: 'Sürükle veya çift tıkla' }, name, h('small', {}, TYPES[f.type]));
+      row.ondragstart = e => e.dataTransfer.setData('text/quavent', JSON.stringify({ type, field: path }));
+      row.ondblclick = () => insert(create(type, path), targetBand(), 5, 1);
+      row.onkeydown = e => { if (e.key === 'Enter') row.ondblclick(); };
+      box.append(row);
+    }
+    box.append(h('button', { onclick: () => addField(source) }, 'Alan ekle'));
+    return box;
+  }));
+  if (!Object.keys(doc.data).length) $('fields').replaceChildren(h('p', { className: 'hint' }, 'Henüz alan yok. Veri yükle veya kaynak ekle.'));
+  $('dataInfo').textContent = data ? 'Önizleme: yüklenen veri' : 'Önizleme: otomatik örnek veri';
+}
+const validName = s => /^[^\s.{}()]+$/.test(s);
+function ask(title, fields, done) {
+  const form = h('form', { method: 'dialog' }), box = h('dialog', { className: 'ask' }, form);
+  Object.assign(box.style, { width: '320px', height: 'fit-content', padding: '16px' });
+  form.append(h('h2', {}, title), ...fields.map(([label, input]) => h('label', { className: 'row' }, label, input)),
+    h('div', { className: 'buttons' }, h('button', { className: 'primary', value: 'ok' }, 'Ekle'), h('button', { type: 'button', onclick: () => box.close() }, 'Vazgeç')));
+  box.onclose = () => { box.remove(); if (box.returnValue === 'ok') done(); };
+  document.body.append(box);
+  box.showModal();
+}
+function addField(source) {
+  const name = h('input', { required: true }), type = h('select', {}, ...Object.entries(TYPES).map(([value, t]) => h('option', { value }, t)));
+  ask('Alan ekle', [['Ad', name], ['Tür', type]], () => {
+    if (!validName(name.value) || doc.data[source].fields[name.value]) return status('Alan adı boş, kullanılmış veya geçersiz (boşluk, nokta ve parantez olamaz).', true);
+    edit(() => { doc.data[source].fields[name.value] = { type: type.value }; });
+  });
+}
+$('addSource').onclick = () => {
+  const name = h('input', { required: true });
+  ask('Veri kaynağı ekle', [['Ad', name]], () => {
+    if (!validName(name.value) || doc.data[name.value]) return status('Kaynak adı boş, kullanılmış veya geçersiz.', true);
+    edit(() => { doc.data[name.value] = { fields: {} }; });
+  });
+};
+
+function inferType(values) {
+  const v = values.filter(x => x !== null && x !== undefined);
+  const all = f => v.length > 0 && v.every(f);
+  if (all(Number.isInteger)) return 'integer';
+  if (all(x => typeof x === 'number')) return 'number';
+  if (all(x => typeof x === 'boolean')) return 'boolean';
+  if (all(x => /^\d{4}-\d\d-\d\d(T\d\d:\d\d|$)/.test(x))) return 'datetime';
+  if (all(x => /^(\/9j\/|iVBORw0|R0lGOD|Qk)[\w+/=]{60,}$/.test(x))) return 'image';
+  return 'string';
+}
+function useData(text) {
+  const next = JSON.parse(text.replace(/^\uFEFF/, ''));
+  const ok = next && !Array.isArray(next) && typeof next === 'object' && Object.values(next).every(r => Array.isArray(r) && r.every(x => x && typeof x === 'object' && !Array.isArray(x)));
+  if (!ok) throw new Error('Veri şu biçimde olmalı: {"Kaynak": [{"Alan": "değer"}]}');
+  data = next;
+  const added = Object.keys(next).filter(s => !doc.data[s] && validName(s));
+  edit(() => {
+    for (const s of added) {
+      const keys = [...new Set(next[s].flatMap(Object.keys))].filter(validName);
+      doc.data[s] = { fields: Object.fromEntries(keys.map(k => [k, { type: inferType(next[s].map(r => r[k])) }])) };
+    }
+  });
+  status(added.length ? `Veri yüklendi, rapora eklenen kaynak: ${added.join(', ')}` : 'Veri yüklendi.');
+}
+
+/** Veri yüklenmemişse önizleme için alan türlerine uygun uydurma satırlar. */
+function sampleData() {
+  const codes = {};
+  for (const b of allBands()) for (const e of b.elements) if (e.type === 'barcode') { const m = /^\{([^{}]+)\}$/.exec(e.text); if (m) codes[m[1]] = e.kind; }
+  const grouped = new Set(allBands().flatMap(b => (b.groups ?? []).map(g => g.by)));
+  const digits = { ean13: '869000000001', ean8: '1234567', itf: '12345678', code39: 'ABC123', code128: 'ABC123' };
+  const value = (path, name, type, i) => {
+    const n = grouped.has(path) ? 1 + (i / 4 | 0) : i + 1;
+    if (codes[path] in digits && type === 'string') return digits[codes[path]];
+    return { string: `${name} ${n}`, integer: n, number: n * 1234.5, boolean: n % 2 === 0, datetime: `2026-01-${String(n).padStart(2, '0')}T09:30:00` }[type] ?? null;
+  };
+  return Object.fromEntries(Object.entries(doc.data).map(([s, { fields }]) =>
+    [s, Array.from({ length: 12 }, (_, i) => Object.fromEntries(Object.entries(fields).map(([n, f]) => [f.source ?? n, value(`${s}.${n}`, n, f.type, i)])))]));
+}
+
+// ---- özellik paneli ---------------------------------------------------------
+
+const blurPanel = () => document.activeElement?.closest?.('#right, #left') && document.activeElement.blur();
+const row = (label, input) => h('label', { className: 'row' }, label, input);
+function set(obj, key, value, fallback) { if (value === fallback || value === '' && fallback === undefined) delete obj[key]; else obj[key] = value; }
+
+function num(label, get, put, { min = -Infinity, step = 0.5 } = {}) {
+  const i = h('input', { type: 'number', step, value: get() ?? '' });
+  i.onchange = () => { const v = i.value === '' ? NaN : +i.value; if (Number.isFinite(v) && v >= min) edit(() => put(mm(v))); else { i.value = get() ?? ''; status(`${label}: geçerli bir sayı gir.`, true); } };
+  return row(label, i);
+}
+function txt(label, get, put, { area = false, list } = {}) {
+  const i = h(area ? 'textarea' : 'input', { value: get() ?? '' });
+  if (list) i.setAttribute('list', list);
+  i.onchange = () => edit(() => put(i.value));
+  return row(label, i);
+}
+function pick(label, options, get, put) {
+  const current = get() ?? '', i = h('select', {}, ...Object.entries(options).map(([value, t]) => h('option', { value, selected: value === current }, t)));
+  if (!(current in options)) i.prepend(h('option', { value: current, selected: true }, current || 'seç…'));
+  i.onchange = () => edit(() => put(i.value));
+  return row(label, i);
+}
+function check(label, get, put) {
+  const i = h('input', { type: 'checkbox', checked: !!get() });
+  i.onchange = () => edit(() => put(i.checked));
+  return row(label, i);
+}
+function color(label, get, put) {
+  const i = h('input', { type: 'color', value: (get() ?? '#000000').slice(0, 7).toLowerCase() });
+  i.onchange = () => edit(() => put(i.value.toUpperCase()));
+  return row(label, i);
+}
+const buttons = (...list) => h('div', { className: 'buttons' }, ...list.map(([t, onclick, props]) => h('button', { onclick, ...props }, t)));
+const pair = (...c) => h('div', { className: 'pair' }, ...c);
+const heading = t => h('h3', {}, t);
+const sources = () => Object.fromEntries(Object.keys(doc.data).map(s => [s, s]));
+const fieldPaths = (source, type) => Object.fromEntries(Object.entries(doc.data).filter(([s]) => !source || s === source).flatMap(([s, d]) => Object.entries(d.fields).filter(([, f]) => !type || f.type === type).map(([f]) => [`${s}.${f}`, `${s}.${f}`])));
+
+function rename(obj, name) {
+  const taken = allBands().some(b => b !== obj && b.name === name || b.elements.some(e => e !== obj && e.name === name));
+  if (!name.trim() || taken) return status('Bu ad boş veya kullanılıyor.', true);
+  obj.name = name;
+}
+
+function renderPanel() {
+  const panel = $('right'), scroll = panel.scrollTop;
+  panel.replaceChildren(...(selection.length > 1 ? multiPanel() : selection.length ? elementPanel(selection[0]) : selectedBand ? bandPanel(selectedBand) : reportPanel()));
+  panel.scrollTop = scroll;
+}
+
+function multiPanel() {
+  const first = selection[0].box, each = f => () => edit(() => selection.forEach(e => { f(e.box, first); e.box = e.box.map(mm); }));
+  return [h('h2', {}, `${selection.length} nesne seçili`), h('p', { className: 'hint' }, 'İlk seçilene göre:'),
+    heading('Hizala'), buttons(['Sol', each((b, f) => { b[0] = f[0]; })], ['Orta', each((b, f) => { b[0] = f[0] + (f[2] - b[2]) / 2; })], ['Sağ', each((b, f) => { b[0] = f[0] + f[2] - b[2]; })], ['Üst', each((b, f) => { b[1] = f[1]; })], ['Alt', each((b, f) => { b[1] = f[1] + f[3] - b[3]; })]),
+    heading('Boyut'), buttons(['Aynı genişlik', each((b, f) => { b[2] = f[2]; })], ['Aynı yükseklik', each((b, f) => { b[3] = f[3]; })]),
+    buttons(['Çoğalt', duplicate], ['Sil', removeSelected, { className: 'danger' }])];
+}
+
+function fontPanel(el, fallback) {
+  const f = () => el.font ?? fallback, change = (k, v) => { el.font = { ...f() }; set(el.font, k, v, false); };
+  const toggle = (k, t, title) => h('button', { title, 'aria-pressed': !!f()[k], onclick: () => edit(() => change(k, !f()[k])) }, t);
+  const names = h('datalist', { id: 'fonts' }, ...['Arial', 'Times New Roman', 'Courier New'].map(value => h('option', { value })));
+  return [heading('Yazı'), names, txt('Yazı tipi', () => f().family, v => v.trim() && change('family', v.trim()), { list: 'fonts' }),
+    num('Punto', () => f().size, v => change('size', v), { min: 1 }),
+    h('div', { className: 'buttons' }, toggle('bold', 'K', 'Kalın'), toggle('italic', 'İ', 'İtalik'), toggle('underline', 'A̲', 'Altı çizili'), toggle('strikeout', 'S̶', 'Üstü çizili'))];
+}
+
+function borderPanel(o) {
+  const names = { top: 'Üst', right: 'Sağ', bottom: 'Alt', left: 'Sol' }, sides = o.border?.sides ?? [];
+  const toggle = s => edit(() => { const next = sides.includes(s) ? sides.filter(x => x !== s) : [...sides, s]; if (next.length) o.border = { color: '#000000', width: 0.26, ...o.border, sides: next }; else delete o.border; });
+  return [heading('Kenarlık'), buttons(...Object.entries(names).map(([s, t]) => [t, () => toggle(s), { 'aria-pressed': sides.includes(s) }])),
+    ...(o.border ? [color('Renk', () => o.border.color, v => { o.border.color = v; }), num('Kalınlık', () => o.border.width, v => { o.border.width = v; }, { min: 0.01, step: 0.1 })] : [])];
+}
+
+function elementPanel(el) {
+  const out = [h('h2', {}, TOOLS[el.type]), txt('Ad', () => el.name, v => rename(el, v))], d = defaultsText();
+  if (el.type === 'text') {
+    out.push(txt('Metin', () => el.text, v => { el.text = v; }, { area: true }), insertField(el),
+      txt('Biçim', () => el.format, v => set(el, 'format', v)), h('p', { className: 'hint' }, 'Örnek: #,##0.00  ·  dd.MM.yyyy  ·  HH:mm'),
+      pick('Yatay', { left: 'Sola', center: 'Ortaya', right: 'Sağa', justify: 'İki yana' }, () => el.align ?? 'left', v => set(el, 'align', v, 'left')),
+      pick('Dikey', { top: 'Üste', middle: 'Ortaya', bottom: 'Alta' }, () => el.valign ?? 'top', v => set(el, 'valign', v, 'top')),
+      check('Büyüyebilir', () => el.canGrow, v => set(el, 'canGrow', v, false)), check('Alta kaydır', () => el.wrap !== false, v => set(el, 'wrap', v, true)),
+      color('Renk', () => el.color, v => set(el, 'color', v, '#000000')), ...fontPanel(el, d.font));
+  } else if (el.type === 'image') {
+    out.push(pick('Alan', { '': '(dosyadan)', ...fieldPaths(null, 'image') }, () => el.field, v => set(el, 'field', v)),
+      ...(el.field ? [] : [buttons([el.asset ? 'Resmi değiştir' : 'Resim seç', () => chooseImage(el)])]),
+      pick('Sığdırma', { contain: 'Orantılı', fill: 'Kutuyu doldur', auto: 'Doğal boyut', none: 'Kırp', center: 'Ortala ve kırp' }, () => el.fit, v => { el.fit = v; }));
+  } else if (el.type === 'shape') {
+    out.push(pick('Şekil', { rectangle: 'Dikdörtgen', ellipse: 'Elips' }, () => el.shape, v => { el.shape = v; }),
+      color('Renk', () => el.stroke.color, v => { el.stroke.color = v; }), num('Kalınlık', () => el.stroke.width, v => { el.stroke.width = v; }, { min: 0.01, step: 0.1 }));
+  } else {
+    out.push(pick('Tür', CODES, () => el.kind, v => { el.kind = v; if (v !== 'qr') delete el.ecc; }), txt('İçerik', () => el.text, v => { el.text = v; }), insertField(el),
+      check('Kutuya sığdır', () => el.module === undefined, v => { if (v) delete el.module; else el.module = el.kind === 'qr' ? 0.5927 : 0.3387; }),
+      ...(el.module === undefined ? [] : [num('Çizgi (mm)', () => el.module, v => { el.module = v; }, { min: 0.05, step: 0.01 })]),
+      check('Yazıyı göster', () => el.showText !== false, v => set(el, 'showText', v, true)), color('Renk', () => el.color, v => set(el, 'color', v, '#000000')), ...fontPanel(el, d.font));
+  }
+  const at = (label, i, min) => num(label, () => el.box[i], v => { el.box[i] = v; }, { min });
+  out.push(heading('Konum ve boyut (mm)'), pair(at('Sol', 0), at('Üst', 1), at('En', 2, 0.1), at('Boy', 3, 0.1)));
+  if (el.type !== 'shape') out.push(...borderPanel(el));
+  out.push(buttons(['Öne al', () => order(el, 1)], ['Arkaya al', () => order(el, -1)], ['Çoğalt', duplicate], ['Sil', removeSelected, { className: 'danger' }]));
+  return out;
+}
+function insertField(el) {
+  const source = Object.keys(doc.data), totals = {};
+  const band = bandOf(el);
+  if (['groupHeader', 'groupFooter', 'reportTitle', 'reportSummary', 'columnFooter', 'pageFooter'].includes(band?.type)) {
+    for (const s of source) { totals[`count(${s})`] = `Adet: ${s}`; for (const [f, { type }] of Object.entries(doc.data[s].fields)) if (type === 'number' || type === 'integer') totals[`sum(${s}.${f})`] = `Toplam: ${s}.${f}`; }
+  }
+  const options = { '': 'seç…', ...fieldPaths(), ...totals, 'page.number': 'Sayfa numarası', 'page.total': 'Toplam sayfa', ...(band?.type === 'data' && { 'row.number': 'Satır numarası' }) };
+  return pick('Alan ekle', options, () => '', v => { if (v) el.text = el.type === 'barcode' || el.text === 'Metin' ? `{${v}}` : el.text + `{${v}}`; });
+}
+function order(el, dir) {
+  edit(() => { const list = bandOf(el).elements, i = list.indexOf(el), j = i + dir; if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]]; });
+}
+
+function bandPanel(band) {
+  const item = bandList().find(x => x.band === band);
+  const out = [h('h2', {}, BANDS[band.type] + ' bandı'), txt('Ad', () => band.name, v => rename(band, v)), num('Yükseklik', () => band.height, v => { band.height = v; }, { min: 0 }),
+    check('Büyüyebilir', () => band.canGrow, v => set(band, 'canGrow', v, false)), check('Küçülebilir', () => band.canShrink, v => set(band, 'canShrink', v, false))];
+  if (band.type === 'data') {
+    const used = () => band.sort?.length || band.groups?.length;
+    out.push(pick('Kaynak', { '': '(yok, bir kez bas)', ...sources() }, () => band.source, v => { if (used()) return status('Kaynağı değiştirmek için önce sıralama ve grupları kaldır.', true); set(band, 'source', v); }),
+      num('Sütun', () => band.columns ?? 1, v => set(band, 'columns', Math.round(v), 1), { min: 1, step: 1 }));
+    if (band.source) out.push(...groupPanel(band), ...sortPanel(band));
+  }
+  if (item?.group) out.push(...groupOptions(item.group));
+  out.push(...borderPanel(band), buttons(['Bandı sil', () => edit(() => { item.remove(); selectedBand = null; }), { className: 'danger' }]));
+  return out;
+}
+const ORDERS = { ascending: 'Artan', descending: 'Azalan', none: 'Sıralama' };
+function groupOptions(g) {
+  return [heading(`Grup: ${g.by}`), pick('Sıra', { ...ORDERS, none: 'Veri sırası' }, () => g.order ?? 'ascending', v => set(g, 'order', v, 'ascending')),
+    check('Yeni sayfada', () => g.newPage, v => set(g, 'newPage', v, false)), check('Başlığı yinele', () => g.repeatHeader, v => set(g, 'repeatHeader', v, false)),
+    check('Veriyle birlikte', () => g.keepWithData, v => set(g, 'keepWithData', v, false))];
+}
+function groupPanel(band) {
+  const out = [heading('Gruplar')], groups = band.groups ?? [];
+  const make = (type, t) => ({ type, name: uniqueName(type === 'groupHeader' ? 'GrupBasligi' : 'GrupAlti'), height: 8, elements: [{ type: 'text', name: uniqueName('Metin'), box: [0, 1, 80, 6], text: t, font: { ...defaultsText().font, bold: true } }] });
+  for (const g of groups) {
+    const card = h('div', { className: 'card' }, ...groupOptions(g));
+    const missing = [['header', 'groupHeader', 'Başlık ekle', `{${g.by}}`], ['footer', 'groupFooter', 'Alt bant ekle', `Adet: {count(${band.source})}`]].filter(([k]) => !g[k]);
+    card.append(buttons(...missing.map(([k, type, t, text]) => [t, () => edit(() => { g[k] = make(type, text); })]),
+      ['Grubu kaldır', () => edit(() => { groups.splice(groups.indexOf(g), 1); if (!groups.length) delete band.groups; }), { className: 'danger' }]));
+    out.push(card);
+  }
+  out.push(pick('Grup ekle', { '': 'alan seç…', ...fieldPaths(band.source) }, () => '', v => {
+    if (!v) return;
+    const g = { by: v };
+    (band.groups ??= []).push(g);
+    g.header = make('groupHeader', `{${v}}`);
+    g.footer = make('groupFooter', `Adet: {count(${band.source})}`);
+  }));
+  return out;
+}
+function sortPanel(band) {
+  const list = band.sort ?? [], out = [heading('Sıralama')];
+  for (const s of list) out.push(h('div', { className: 'card' }, h('strong', {}, s.by), check('Azalan', () => s.descending, v => { s.descending = v; }), buttons(['Kaldır', () => edit(() => { list.splice(list.indexOf(s), 1); if (!list.length) delete band.sort; })])));
+  out.push(pick('Alan ekle', { '': 'alan seç…', ...fieldPaths(band.source) }, () => '', v => { if (v) (band.sort ??= []).push({ by: v, descending: false }); }));
+  return out;
+}
+
+function reportPanel() {
+  const p = page(), sizes = { '210,297': 'A4 dikey', '297,210': 'A4 yatay', '148,210': 'A5 dikey', '210,148': 'A5 yatay' }, side = (t, i) => num(t, () => p.margins[i], v => { p.margins[i] = v; }, { min: 0 });
+  const out = [h('h2', {}, 'Rapor'), txt('Ad', () => doc.name, v => { if (v.trim()) doc.name = v.trim(); })];
+  if (doc.pages.length > 1) out.push(row('Sayfa', h('select', { onchange: e => { pageIndex = +e.target.value; select([]); } }, ...doc.pages.map((x, i) => h('option', { value: i, selected: i === pageIndex }, x.name)))));
+  out.push(heading('Kâğıt (mm)'), pick('Boyut', sizes, () => p.size.join(), v => { p.size = v.split(',').map(Number); }),
+    pair(num('En', () => p.size[0], v => { p.size[0] = v; }, { min: 10 }), num('Boy', () => p.size[1], v => { p.size[1] = v; }, { min: 10 })),
+    heading('Kenar boşluğu (mm)'), pair(side('Üst', 0), side('Alt', 2), side('Sol', 3), side('Sağ', 1)),
+    heading('Sayılar'), pick('Ayraçlar', { ',.': '1.234,50', '.,': '1,234.50' }, () => (doc.numbers?.decimal ?? '.') + (doc.numbers?.group ?? ','), v => { doc.numbers = { decimal: v[0], group: v[1] }; }));
+  out.push(heading('Yazı tipleri'), h('p', { className: 'hint' }, 'Arial, Times New Roman ve Courier New hazır gelir. Başkasını kullanacaksan dosyasını yükle; sayfa kapanana kadar geçerlidir.'),
+    buttons(['TTF yükle', () => pickFile('.ttf', guard(async f => { await Engine.addFont(new Uint8Array(await f.arrayBuffer())); status(`${f.name} yüklendi.`); }))]));
+  const unused = Object.entries(doc.data).flatMap(([s, d]) => Object.keys(d.fields).map(f => [s, f])), body = JSON.stringify(doc.pages);
+  const removable = Object.fromEntries(unused.filter(([s, f]) => !new RegExp(`[{("]${RegExp.escape ? RegExp.escape(`${s}.${f}`) : `${s}.${f}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[})"]`).test(body)).map(([s, f]) => [`${s}.${f}`, `${s}.${f}`]));
+  if (Object.keys(removable).length) out.push(heading('Veri'), pick('Alan sil', { '': 'kullanılmayan…', ...removable }, () => '', v => { const [s, f] = v.split('.'); if (f) delete doc.data[s].fields[f]; }));
+  out.push(h('p', { className: 'hint' }, 'Nesneye veya banda tıklayınca ayarları burada çıkar. Shift ile birden çok nesne seçilir, Alt ile ızgara kapanır.'));
+  return out;
+}
+
+// ---- komutlar ----------------------------------------------------------------
+
+function removeSelected() {
+  edit(() => { for (const el of selection) { const list = bandOf(el).elements; list.splice(list.indexOf(el), 1); } selection = []; });
+}
+function pasteInto(items, offset) {
+  edit(() => {
+    const added = items.map(({ el, band }) => {
+      const copy = structuredClone(el), target = allBands().find(b => b.name === band && bandList().some(x => x.band === b)) ?? targetBand();
+      copy.name = uniqueName(el.name.replace(/\d+$/, '') || 'Nesne');
+      copy.box[0] = mm(copy.box[0] + offset); copy.box[1] = mm(copy.box[1] + offset);
+      target.elements.push(copy);
+      return copy;
+    });
+    selection = added; selectedBand = null;
+  });
+}
+const copied = () => selection.map(el => ({ el: structuredClone(el), band: bandOf(el).name }));
+function duplicate() { pasteInto(copied(), 2); }
+
+function pickFile(accept, done) {
+  const i = $('file');
+  i.accept = accept; i.value = '';
+  i.onchange = () => i.files[0] && done(i.files[0]);
+  i.click();
+}
+const guard = f => async (...a) => { try { await f(...a); } catch (e) { if (e.name !== 'AbortError') status(e.message, true); } };
+const PICKER = { types: [{ description: 'Rapido raporu', accept: { 'application/json': ['.qrpt'] } }] };
+const confirmLoss = () => snapshot() === savedState || confirm('Kaydedilmemiş değişiklikler silinecek. Devam edilsin mi?');
+
+const openFile = guard(async () => {
+  if (!confirmLoss()) return;
+  const use = async (file, handle) => { load(await file.text(), file.name); fileHandle = handle; data = null; render(); status(`${file.name} açıldı.`); };
+  if (window.showOpenFilePicker) { const [handle] = await showOpenFilePicker(PICKER); await use(await handle.getFile(), handle); }
+  else pickFile('.qrpt', guard(f => use(f, null)));
+});
+/** FastReport raporunu dönüştürücüden geçirip açar; asıl dosyaya dokunulmaz. */
+const importFile = () => pickFile('.frx', guard(async file => {
+  if (!confirmLoss()) return;
+  status(`${file.name} dönüştürülüyor…`);
+  const name = file.name.replace(/\.frx$/i, '');
+  const result = await Engine.importFrx(new Uint8Array(await file.arrayBuffer()), name).catch(e => { throw new Error(`${file.name} içeri aktarılamadı: ${e.message}`); });
+  load(result.report, name + '.qrpt');
+  fileHandle = null; data = null; savedState = '';
+  render();
+  const manual = result.issues.filter(i => i.manual);
+  status(`${file.name} içeri aktarıldı.` + (manual.length ? ` ${manual.length} konu elle düzeltilmeli.` : ' Kaydetmeyi unutma.'));
+  if (result.issues.length) showIssues(file.name, manual, result.issues.filter(i => !i.manual));
+}));
+function showIssues(name, manual, info) {
+  const list = items => h('ul', {}, ...items.map(i => h('li', {}, i.text)));
+  const box = h('dialog', { className: 'issues' }, h('h2', {}, `${name} içeri aktarıldı`),
+    ...(manual.length ? [h('h3', {}, 'Çevrilemeyen, elle düzeltmen gerekenler'), list(manual)] : []),
+    ...(info.length ? [h('h3', {}, 'Bilgi'), list(info)] : []),
+    h('div', { className: 'buttons' }, h('button', { className: 'primary', onclick: () => box.close() }, 'Tamam')));
+  box.onclose = () => box.remove();
+  document.body.append(box);
+  box.showModal();
+}
+const saveFile = guard(async () => {
+  blurPanel();
+  const text = serialize(), name = fileName || doc.name.replace(/[\\/:*?"<>|]/g, '_') + '.qrpt';
+  if (window.showSaveFilePicker) {
+    fileHandle ??= await showSaveFilePicker({ ...PICKER, suggestedName: name });
+    const out = await fileHandle.createWritable();
+    await out.write(text); await out.close();
+    fileName = fileHandle.name;
+  } else {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    h('a', { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    fileName = name;
+  }
+  savedState = snapshot();
+  render();
+  status(`${fileName} kaydedildi.`);
+});
+
+const chooseImage = el => pickFile('image/png,image/jpeg,image/gif,image/bmp', guard(async file => {
+  if (!['image/png', 'image/jpeg', 'image/gif', 'image/bmp'].includes(file.type)) throw new Error('PNG, JPEG, GIF veya BMP seç.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 6).map(b => b.toString(16).padStart(2, '0')).join('');
+  const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+  assets['img-' + hash] = { type: file.type, data: url.slice(url.indexOf(',') + 1) };
+  edit(() => { el.asset = 'img-' + hash; });
+}));
+
+let pdfUrl = null;
+const preview = guard(async () => {
+  blurPanel();
+  status('PDF hazırlanıyor…');
+  $('preview').disabled = true;
+  try {
+    const result = await Engine.render(serialize(), JSON.stringify(data ?? sampleData()), usedFonts()).catch(e => { throw new Error('PDF basılamadı: ' + e.message); });
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfUrl = URL.createObjectURL(new Blob([result.pdf], { type: 'application/pdf' }));
+    $('pdf').src = pdfUrl;
+    $('download').href = pdfUrl; $('download').download = doc.name + '.pdf';
+    $('viewerInfo').textContent = data ? 'yüklenen veriyle' : 'otomatik örnek veriyle';
+    $('warnings').replaceChildren(...result.warnings.map(w => h('li', {}, w)));
+    $('viewer').showModal();
+    status(result.warnings.length ? `PDF hazır, ${result.warnings.length} uyarı var.` : 'PDF hazır.');
+  } finally { $('preview').disabled = false; }
+});
+
+function status(text, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
+function setZoom(z) { zoom = Math.min(4, Math.max(0.25, z)); render(); }
+function fit() { setZoom(Math.min(1.5, Math.floor((stage.clientWidth - 154) / (page().size[0] * PX) * 20) / 20)); }
+
+$('new').onclick = () => { if (confirmLoss()) { load(JSON.stringify(blank()), ''); fileHandle = null; data = null; render(); status('Yeni rapor.'); } };
+$('open').onclick = openFile;
+$('import').onclick = importFile;
+$('save').onclick = saveFile;
+$('undo').onclick = () => travel(undo, redo);
+$('redo').onclick = () => travel(redo, undo);
+$('zoomIn').onclick = () => setZoom(zoom + 0.1);
+$('zoomOut').onclick = () => setZoom(zoom - 0.1);
+$('preview').onclick = preview;
+$('closeViewer').onclick = () => $('viewer').close();
+$('loadData').onclick = () => pickFile('.json,application/json', guard(async f => useData(await f.text())));
+addEventListener('beforeunload', e => { if (snapshot() !== savedState) e.preventDefault(); });
+
+addEventListener('keydown', e => {
+  const key = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+  if (document.querySelector('dialog[open]')) return;
+  if (ctrl && key === 's') { e.preventDefault(); return saveFile(); }
+  if (ctrl && key === 'o') { e.preventDefault(); return openFile(); }
+  if (e.key === 'F5') { e.preventDefault(); return preview(); }
+  if (e.target.closest('input, textarea, select')) return;
+  if (ctrl && (key === 'y' || key === 'z' && e.shiftKey)) { e.preventDefault(); return travel(redo, undo); }
+  if (ctrl && key === 'z') { e.preventDefault(); return travel(undo, redo); }
+  if (ctrl && key === 'c' && selection.length) { clipboard = copied(); return; }
+  if (ctrl && key === 'v' && clipboard.length) { e.preventDefault(); return pasteInto(clipboard, 2); }
+  if (ctrl && key === 'd' && selection.length) { e.preventDefault(); return duplicate(); }
+  if (ctrl && key === 'a') { e.preventDefault(); const b = targetBand(); return b && select([...b.elements]); }
+  if (e.key === 'Escape') return select([]);
+  if (!selection.length) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); return removeSelected(); }
+  const step = e.shiftKey ? 5 : e.altKey ? 0.1 : GRID, move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (move) { e.preventDefault(); edit(() => selection.forEach(el => { el.box[0] = mm(el.box[0] + move[0]); el.box[1] = mm(el.box[1] + move[1]); })); }
+});
+
+load(JSON.stringify(blank()), '');
+status('Başlamak için bir rapor aç, .frx içeri aktar ya da veri yükleyip alanları sürükle.');

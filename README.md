@@ -1,0 +1,92 @@
+# Rapido
+
+**Open source report designer and PDF report engine that runs entirely in the browser. Imports FastReport .NET `.frx` files.**
+
+[Türkçe README](README.tr.md)
+
+![Rapido report designer showing a grouped payment report with totals](docs/designer.png)
+
+Design banded reports by drag and drop, bind them to JSON data and get vector PDFs with selectable text. The engine is written in Rust and compiled to WebAssembly for the browser, so your report and your data never leave your computer.
+
+> **Early version (0.1).** The file format and the APIs can still change.
+
+## Features
+
+- **Visual report designer** in the browser: drag and drop, snapping, undo/redo, live PDF preview
+- **Banded reports**: report title, page header/footer, column header, data, summary, multi-column labels
+- **Grouping and totals**: nested groups, `sum`, `avg`, `min`, `max`, `count` per group, page or report
+- **Barcodes**: QR Code, Code 128, EAN-13, EAN-8, Code 39, ITF
+- **Number and date formats**: `#,##0.00`, currency, percent, `dd.MM.yyyy`
+- **FastReport .NET import**: converts `.frx` to `.qrpt` and lists everything it could not convert
+- **Open file format**: `.qrpt` is plain JSON with a [JSON Schema](spec/qrpt.schema.json), no embedded code and no connection strings
+- **Use it from code**: Rust library, command line, C ABI and a .NET (C#) binding
+
+Not there yet: calculated expressions, conditional formatting, tables/matrix, charts, Excel/Word export, and Python, Java and JavaScript packages.
+
+## Try the designer
+
+You need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org).
+
+```sh
+git clone https://github.com/Quavent/Rapido.git
+cd Rapido
+rustup target add wasm32-unknown-unknown
+node designer/build.mjs
+```
+
+Open `dist/rapido.html` with a double click. It is a single file and works offline. To host the designer, copy `dist/web/` to any static web server.
+
+Then open `examples/odeme-listesi.qrpt` and load `examples/odemeler.json` as data.
+
+## Create a PDF from the command line
+
+```sh
+cd engine
+cargo run --release -- ../examples/odeme-listesi.qrpt ../examples/odemeler.json report.pdf
+```
+
+## Create a PDF from C# / .NET
+
+```csharp
+using Quavent;
+
+var report = Report.Load("students.qrpt");
+report.SetData("Student", students);   // any list of objects
+report.SavePdf("students.pdf");
+```
+
+The package is not on NuGet yet. Build the engine with `cargo build --release` in `engine/`, copy `quavent_engine.dll` into `bindings/dotnet/Quavent/native/` and reference the project. See the [example](bindings/dotnet/Ornek/Program.cs). Other languages can use the [C header](engine/include/quavent.h).
+
+## Convert FastReport .frx files
+
+Use **İçeri aktar** (Import) in the designer, or the command line:
+
+```sh
+cd converter
+cargo run --release -- path/to/reports output-folder
+```
+
+Scripts, matrix objects and calculated expressions are not converted; they are listed so you can fix them by hand.
+
+## Project layout
+
+| Folder | Content |
+|---|---|
+| `designer/` | Browser-based report designer |
+| `engine/` | Rust layout and PDF engine, CLI, C ABI |
+| `converter/` | FastReport `.frx` converter |
+| `bindings/dotnet/` | C# binding and example |
+| `spec/` | `.qrpt` format and JSON Schema |
+| `examples/` | Example report and made-up data |
+
+The user interface, messages and code comments are currently in Turkish. Help with translations is welcome.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+No license has been chosen yet. The bundled Arimo, Tinos and Cousine fonts are under the SIL Open Font License 1.1, see `designer/web/fonts/`.
+
+FastReport is a trademark of its owner. This project is independent and not affiliated with or endorsed by Fast Reports.

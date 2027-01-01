@@ -1,0 +1,61 @@
+# Rapido
+
+**Tamamen tarayıcıda çalışan açık kaynak rapor tasarımcısı ve PDF rapor motoru. FastReport .NET `.frx` dosyalarını içeri aktarır.**
+
+[English README](README.md)
+
+![Gruplu ve toplamlı ödeme raporunu gösteren Rapido rapor tasarımcısı](docs/designer.png)
+
+Raporunu sürükle bırakla tasarla, JSON veriye bağla, metni seçilebilen vektörel PDF al. Motor Rust ile yazıldı ve tarayıcıda WebAssembly olarak çalışır; raporun ve verilerin bilgisayarından çıkmaz.
+
+> **Erken sürüm (0.1).** Dosya biçimi ve arayüzler değişebilir.
+
+## Özellikler
+
+- **Görsel rapor tasarımcısı:** sürükle bırak, hizalama, geri alma, PDF önizleme
+- **Bantlı raporlar:** rapor başlığı, sayfa başlığı ve altı, sütun başlığı, veri, özet, çok sütunlu etiket
+- **Gruplama ve toplam:** iç içe gruplar; grup, sayfa veya rapor için toplam, ortalama, en az, en çok, adet
+- **Barkod:** karekod, Code 128, EAN-13, EAN-8, Code 39, ITF
+- **Sayı ve tarih biçimleri:** `1.234,50`, para birimi, yüzde, `gg.aa.yyyy`
+- **FastReport .NET içeri aktarma:** `.frx` dosyasını `.qrpt` yapar, çeviremediği her şeyi listeler
+- **Açık dosya biçimi:** `.qrpt` düz JSON'dur; içinde kod veya veritabanı bağlantısı bulunmaz
+- **Koddan kullanım:** Rust, komut satırı, C arayüzü ve C# (.NET)
+
+Henüz yok: hesaplamalı ifadeler, koşullu biçim, tablo/matrix, grafik, Excel/Word çıktısı; Python, Java ve JavaScript paketleri.
+
+## Tasarımcıyı dene
+
+[Rust](https://rustup.rs) ve [Node.js](https://nodejs.org) gerekir.
+
+```sh
+git clone https://github.com/Quavent/Rapido.git
+cd Rapido
+rustup target add wasm32-unknown-unknown
+node designer/build.mjs
+```
+
+`dist/rapido.html` dosyasını çift tıklayıp aç; tek dosyadır ve internetsiz çalışır. Siteye koymak için `dist/web/` klasörünü herhangi bir statik sunucuya kopyala.
+
+Denemek için `examples/odeme-listesi.qrpt` raporunu aç, `examples/odemeler.json` verisini yükle.
+
+## C# ile PDF üret
+
+```csharp
+using Quavent;
+
+var rapor = Report.Load("OgrenciListesi.qrpt");
+rapor.SetData("Student", ogrenciler);
+rapor.SavePdf("liste.pdf");
+```
+
+Paket henüz NuGet'te değil. `engine/` içinde `cargo build --release` çalıştır, `quavent_engine.dll` dosyasını `bindings/dotnet/Quavent/native/` içine kopyala ve projeyi referans ver. [Örnek](bindings/dotnet/Ornek/Program.cs)
+
+## Katkı
+
+Hata bildirimi ve PR'lar açık: [CONTRIBUTING.md](CONTRIBUTING.md). Dosya biçiminin belgesi: [spec/FORMAT.md](spec/FORMAT.md).
+
+## Lisans
+
+Henüz seçilmedi. Birlikte gelen Arimo, Tinos ve Cousine yazı tipleri SIL OFL 1.1 lisanslıdır.
+
+FastReport, sahibinin ticari markasıdır. Bu proje bağımsızdır; Fast Reports ile bağlantısı yoktur.

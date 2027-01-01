@@ -1,0 +1,18 @@
+[package]
+name = "quavent-web"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+quavent = { path = "../../engine" }
+frx2qrpt = { path = "../../converter" }
+serde_json = "1.0.158"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

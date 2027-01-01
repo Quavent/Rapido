@@ -1,0 +1,21 @@
+#ifndef QUAVENT_H
+#define QUAVENT_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct { uint8_t *data; size_t len; } quavent_buffer;
+
+/* Girdiler UTF-8. 0: başarılı, message uyarıları taşır. 1: hata, message nedeni taşır.
+   2: boş işaretçi, çıktılara yazılmaz. 0 ve 1'de iki çıktı da quavent_free ile bırakılır. */
+int32_t quavent_render_pdf(const uint8_t *report, size_t report_len,
+                           const uint8_t *data, size_t data_len,
+                           quavent_buffer *pdf, quavent_buffer *message);
+void quavent_free(quavent_buffer buffer);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

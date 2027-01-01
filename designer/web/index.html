@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src data: blob:; frame-src blob:">
+<title>Rapido – Rapor Tasarımcısı</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong class="brand">Rapido</strong>
+  <div class="group">
+    <button id="new">Yeni</button>
+    <button id="open" title="Ctrl+O">Aç</button>
+    <button id="import" title="FastReport .frx dosyası">İçeri aktar</button>
+    <button id="save" title="Ctrl+S">Kaydet</button>
+  </div>
+  <div class="group">
+    <button id="undo" title="Ctrl+Z">Geri al</button>
+    <button id="redo" title="Ctrl+Y">Yinele</button>
+  </div>
+  <span id="title"></span>
+  <div class="group end">
+    <button id="zoomOut" aria-label="Uzaklaştır">−</button>
+    <output id="zoom"></output>
+    <button id="zoomIn" aria-label="Yakınlaştır">+</button>
+  </div>
+  <button id="preview" class="primary" title="F5">PDF önizle</button>
+</header>
+<main>
+  <aside id="left">
+    <section>
+      <h2>Ekle</h2>
+      <div id="tools"></div>
+      <label class="row">Bant <select id="addBand"></select></label>
+    </section>
+    <section>
+      <h2>Veri alanları</h2>
+      <p class="hint">Alanı rapora sürükle.</p>
+      <div id="fields"></div>
+      <button id="loadData">Veri yükle (JSON)</button>
+      <button id="addSource">Kaynak ekle</button>
+      <p class="hint" id="dataInfo"></p>
+    </section>
+  </aside>
+  <div id="stage" tabindex="-1"><div id="paper"></div></div>
+  <aside id="right" aria-label="Özellikler"></aside>
+</main>
+<footer id="status" role="status"></footer>
+<dialog id="viewer">
+  <div class="bar"><strong>PDF önizleme</strong><span id="viewerInfo"></span><a id="download" download>PDF indir</a><button id="closeViewer">Kapat</button></div>
+  <ul id="warnings"></ul>
+  <iframe id="pdf" title="PDF önizleme"></iframe>
+</dialog>
+<input type="file" id="file" hidden>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

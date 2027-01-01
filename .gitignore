@@ -1,0 +1,17 @@
+# Derleme çıktıları
+target/
+bin/
+obj/
+/dist/
+/bindings/dotnet/Quavent/native/
+
+# Gerçek raporlar, çevrilmiş halleri ve çıktılar depoya girmesin
+/out/
+*.frx
+*.pdf
+*.qrpt
+!/examples/*.qrpt
+
+.vs/
+.idea/
+.env
