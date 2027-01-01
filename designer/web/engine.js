@@ -15,7 +15,7 @@ const Engine = (() => {
         const embedded = document.getElementById('file:' + path);
         if (embedded) return Uint8Array.from(atob(embedded.textContent.trim()), c => c.charCodeAt(0));
         const response = await fetch(path);
-        if (!response.ok) throw new Error(`${path} indirilemedi (${response.status}).`);
+        if (!response.ok) throw new Error(say('{0} indirilemedi ({1}).', path, response.status));
         return new Uint8Array(await response.arrayBuffer());
       })();
       task.catch(() => files.delete(path));
@@ -51,7 +51,7 @@ const Engine = (() => {
     } catch (e) {
       if (!(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError)) throw e;
       instance = null; // çöken motor sonraki kullanımda baştan kurulur
-      throw new Error('Motorda beklenmeyen hata oluştu.');
+      throw new Error(say('Motorda beklenmeyen hata oluştu.'));
     }
   }
   const utf8 = s => new TextEncoder().encode(s);

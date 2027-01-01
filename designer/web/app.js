@@ -16,13 +16,13 @@ let undo = [], redo = [], savedState = '';
 // ---- belge -----------------------------------------------------------------
 
 const blank = () => ({
-  qrpt: '0.1', name: 'Yeni rapor', data: {},
+  qrpt: '0.1', name: say('Yeni rapor'), data: {},
   numbers: { decimal: ',', group: '.' },
   defaults: { text: { font: { family: 'Arial', size: 10 }, padding: [0, 0.5, 0, 0.5] } },
-  pages: [{ name: 'Sayfa1', size: [210, 297], margins: [10, 10, 10, 10], bands: [
-    { type: 'pageHeader', name: 'SayfaBasligi', height: 20, elements: [] },
-    { type: 'data', name: 'Veri', height: 10, elements: [] },
-    { type: 'pageFooter', name: 'SayfaAlti', height: 10, elements: [] },
+  pages: [{ name: say('Sayfa1'), size: [210, 297], margins: [10, 10, 10, 10], bands: [
+    { type: 'pageHeader', name: say('SayfaBasligi'), height: 20, elements: [] },
+    { type: 'data', name: say('Veri'), height: 10, elements: [] },
+    { type: 'pageFooter', name: say('SayfaAlti'), height: 10, elements: [] },
   ] }],
 });
 const page = () => doc.pages[pageIndex];
@@ -115,7 +115,7 @@ function render() {
   $('redo').disabled = !redo.length;
   $('zoom').value = Math.round(zoom * 100) + '%';
   const dirty = snapshot() !== savedState;
-  $('title').textContent = (fileName || doc.name + '.qrpt') + (dirty ? ' • kaydedilmedi' : '');
+  $('title').textContent = (fileName || doc.name + '.qrpt') + (dirty ? ' • ' + say('kaydedilmedi') : '');
   document.title = (dirty ? '• ' : '') + doc.name + ' – Rapido';
 }
 
@@ -133,7 +133,7 @@ function renderPaper() {
 }
 
 function renderBand(band, top, group) {
-  const label = group ? `${BANDS[band.type]}: ${group.by.split('.')[1]}` : BANDS[band.type];
+  const label = say(BANDS[band.type]) + (group ? ': ' + group.by.split('.')[1] : '');
   const node = h('div', { className: 'band' + (selectedBand === band ? ' selected' : ''), style: { left: S(page().margins[3]), top: S(top), width: S(printable()), height: S(band.height) } });
   node.append(h('button', { className: 'tag', title: `${label} (${band.name})`, style: { right: `calc(100% + ${S(page().margins[3])})` }, onclick: () => selectBand(band) }, label));
   if (band.columns > 1) node.append(h('div', { className: 'column-end', style: { left: S(printable() / band.columns) } }));
@@ -143,7 +143,7 @@ function renderBand(band, top, group) {
     node.append(frame);
   }
   node.append(...band.elements.map(renderElement));
-  const grow = h('div', { className: 'grow', title: 'Yüksekliği değiştir' });
+  const grow = h('div', { className: 'grow', title: say('Yüksekliği değiştir') });
   grow.onpointerdown = e => {
     if (e.button) return;
     e.stopPropagation();
@@ -167,7 +167,7 @@ function renderElement(el) {
   else if (el.type === 'image') {
     const a = assets[el.asset];
     if (a && !el.field) node.append(h('img', { src: `data:${a.type};base64,${a.data}`, alt: '', style: { objectFit: { fill: 'fill', none: 'none', center: 'none' }[el.fit] ?? 'contain' } }));
-    else node.append(h('div', { className: 'note' }, el.field ? `{${el.field}}` : 'Resim seç'));
+    else node.append(h('div', { className: 'note' }, el.field ? `{${el.field}}` : say('Resim seç')));
   } else if (el.type === 'shape') {
     Object.assign(node.style, { border: `${Math.max(1, el.stroke.width * PX * zoom)}px solid ${el.stroke.color}`, borderRadius: el.shape === 'ellipse' ? '50%' : '0' });
   } else if (el.type === 'barcode') node.append(renderCode(el));
@@ -326,7 +326,7 @@ function startMarquee(e, band, node) {
 }
 
 function editInline(el, node) {
-  const input = h('textarea', { value: el.text, 'aria-label': 'Metin' });
+  const input = h('textarea', { value: el.text, 'aria-label': say('Metin') });
   input.onpointerdown = e => e.stopPropagation();
   let done = false;
   const finish = keep => { if (done) return; done = true; if (keep) edit(() => { el.text = input.value; }); else render(); };
@@ -340,8 +340,8 @@ function editInline(el, node) {
 
 function create(type, field) {
   const names = { text: 'Metin', image: 'Resim', shape: 'Sekil', barcode: 'Barkod' };
-  const base = { type, name: uniqueName(names[type]) };
-  if (type === 'text') return { ...base, box: [0, 0, 40, 6], text: field ? `{${field}}` : 'Metin' };
+  const base = { type, name: uniqueName(say(names[type])) };
+  if (type === 'text') return { ...base, box: [0, 0, 40, 6], text: field ? `{${field}}` : say('Metin') };
   if (type === 'image') return { ...base, box: [0, 0, 20, 20], fit: 'contain', ...(field && { field }) };
   if (type === 'shape') return { ...base, box: [0, 0, 30, 15], shape: 'rectangle', stroke: { color: '#000000', width: 0.26 } };
   return { ...base, box: [0, 0, 25, 25], kind: 'qr', text: field ? `{${field}}` : '12345678' };
@@ -369,17 +369,19 @@ stage.ondrop = e => {
 };
 stage.onpointerdown = e => { if (e.target === stage || e.target === $('paper')) { blurPanel(); select([]); } };
 
-for (const [type, label] of Object.entries(TOOLS)) {
-  const b = h('button', { draggable: true, onclick: () => insert(create(type), targetBand(), 5, 1) }, label);
-  b.ondragstart = e => e.dataTransfer.setData('text/quavent', JSON.stringify({ type }));
-  $('tools').append(b);
+function renderPalette() {
+  $('tools').replaceChildren(...Object.entries(TOOLS).map(([type, label]) => {
+    const b = h('button', { draggable: true, onclick: () => insert(create(type), targetBand(), 5, 1) }, say(label));
+    b.ondragstart = e => e.dataTransfer.setData('text/quavent', JSON.stringify({ type }));
+    return b;
+  }));
+  $('addBand').replaceChildren(h('option', { value: '' }, say('seç…')), ...Object.entries(BANDS).filter(([k]) => !k.startsWith('group')).map(([value, t]) => h('option', { value }, say(t))));
 }
-$('addBand').append(h('option', { value: '' }, 'seç…'), ...Object.entries(BANDS).filter(([k]) => !k.startsWith('group')).map(([value, t]) => h('option', { value }, t)));
 $('addBand').onchange = e => {
   const type = e.target.value;
   e.target.value = '';
   if (!type) return;
-  edit(() => { const band = { type, name: uniqueName('Bant'), height: 10, elements: [] }; page().bands.push(band); selection = []; selectedBand = band; });
+  edit(() => { const band = { type, name: uniqueName(say('Bant')), height: 10, elements: [] }; page().bands.push(band); selection = []; selectedBand = band; });
 };
 
 // ---- veri ------------------------------------------------------------------
@@ -390,30 +392,30 @@ function renderFields() {
     const box = h('details', { className: 'source', open: !open.has(source) }, h('summary', {}, source));
     for (const [name, f] of Object.entries(fields)) {
       const path = `${source}.${name}`, type = f.type === 'image' ? 'image' : 'text';
-      const row = h('div', { className: 'field', draggable: true, tabIndex: 0, title: 'Sürükle veya çift tıkla' }, name, h('small', {}, TYPES[f.type]));
+      const row = h('div', { className: 'field', draggable: true, tabIndex: 0, title: say('Sürükle veya çift tıkla') }, name, h('small', {}, say(TYPES[f.type])));
       row.ondragstart = e => e.dataTransfer.setData('text/quavent', JSON.stringify({ type, field: path }));
       row.ondblclick = () => insert(create(type, path), targetBand(), 5, 1);
       row.onkeydown = e => { if (e.key === 'Enter') row.ondblclick(); };
       box.append(row);
     }
-    box.append(h('button', { onclick: () => addField(source) }, 'Alan ekle'));
+    box.append(h('button', { onclick: () => addField(source) }, say('Alan ekle')));
     return box;
   }));
-  if (!Object.keys(doc.data).length) $('fields').replaceChildren(h('p', { className: 'hint' }, 'Henüz alan yok. Veri yükle veya kaynak ekle.'));
-  $('dataInfo').textContent = data ? 'Önizleme: yüklenen veri' : 'Önizleme: otomatik örnek veri';
+  if (!Object.keys(doc.data).length) $('fields').replaceChildren(h('p', { className: 'hint' }, say('Henüz alan yok. Veri yükle veya kaynak ekle.')));
+  $('dataInfo').textContent = say(data ? 'Önizleme: yüklenen veri' : 'Önizleme: otomatik örnek veri');
 }
 const validName = s => /^[^\s.{}()]+$/.test(s);
 function ask(title, fields, done) {
   const form = h('form', { method: 'dialog' }), box = h('dialog', { className: 'ask' }, form);
   Object.assign(box.style, { width: '320px', height: 'fit-content', padding: '16px' });
-  form.append(h('h2', {}, title), ...fields.map(([label, input]) => h('label', { className: 'row' }, label, input)),
-    h('div', { className: 'buttons' }, h('button', { className: 'primary', value: 'ok' }, 'Ekle'), h('button', { type: 'button', onclick: () => box.close() }, 'Vazgeç')));
+  form.append(h('h2', {}, say(title)), ...fields.map(([label, input]) => row(label, input)),
+    h('div', { className: 'buttons' }, h('button', { className: 'primary', value: 'ok' }, say('Ekle')), h('button', { type: 'button', onclick: () => box.close() }, say('Vazgeç'))));
   box.onclose = () => { box.remove(); if (box.returnValue === 'ok') done(); };
   document.body.append(box);
   box.showModal();
 }
 function addField(source) {
-  const name = h('input', { required: true }), type = h('select', {}, ...Object.entries(TYPES).map(([value, t]) => h('option', { value }, t)));
+  const name = h('input', { required: true }), type = h('select', {}, ...Object.entries(TYPES).map(([value, t]) => h('option', { value }, say(t))));
   ask('Alan ekle', [['Ad', name], ['Tür', type]], () => {
     if (!validName(name.value) || doc.data[source].fields[name.value]) return status('Alan adı boş, kullanılmış veya geçersiz (boşluk, nokta ve parantez olamaz).', true);
     edit(() => { doc.data[source].fields[name.value] = { type: type.value }; });
@@ -449,7 +451,7 @@ function useData(text) {
       doc.data[s] = { fields: Object.fromEntries(keys.map(k => [k, { type: inferType(next[s].map(r => r[k])) }])) };
     }
   });
-  status(added.length ? `Veri yüklendi, rapora eklenen kaynak: ${added.join(', ')}` : 'Veri yüklendi.');
+  status(added.length ? say('Veri yüklendi, rapora eklenen kaynak: {0}', added.join(', ')) : 'Veri yüklendi.');
 }
 
 /** Veri yüklenmemişse önizleme için alan türlerine uygun uydurma satırlar. */
@@ -470,12 +472,12 @@ function sampleData() {
 // ---- özellik paneli ---------------------------------------------------------
 
 const blurPanel = () => document.activeElement?.closest?.('#right, #left') && document.activeElement.blur();
-const row = (label, input) => h('label', { className: 'row' }, label, input);
+const row = (label, input) => h('label', { className: 'row' }, say(label), input);
 function set(obj, key, value, fallback) { if (value === fallback || value === '' && fallback === undefined) delete obj[key]; else obj[key] = value; }
 
 function num(label, get, put, { min = -Infinity, step = 0.5 } = {}) {
   const i = h('input', { type: 'number', step, value: get() ?? '' });
-  i.onchange = () => { const v = i.value === '' ? NaN : +i.value; if (Number.isFinite(v) && v >= min) edit(() => put(mm(v))); else { i.value = get() ?? ''; status(`${label}: geçerli bir sayı gir.`, true); } };
+  i.onchange = () => { const v = i.value === '' ? NaN : +i.value; if (Number.isFinite(v) && v >= min) edit(() => put(mm(v))); else { i.value = get() ?? ''; status(say('{0}: geçerli bir sayı gir.', say(label)), true); } };
   return row(label, i);
 }
 function txt(label, get, put, { area = false, list } = {}) {
@@ -485,8 +487,8 @@ function txt(label, get, put, { area = false, list } = {}) {
   return row(label, i);
 }
 function pick(label, options, get, put) {
-  const current = get() ?? '', i = h('select', {}, ...Object.entries(options).map(([value, t]) => h('option', { value, selected: value === current }, t)));
-  if (!(current in options)) i.prepend(h('option', { value: current, selected: true }, current || 'seç…'));
+  const current = get() ?? '', i = h('select', {}, ...Object.entries(options).map(([value, t]) => h('option', { value, selected: value === current }, value === t ? t : say(t))));
+  if (!(current in options)) i.prepend(h('option', { value: current, selected: true }, current || say('seç…')));
   i.onchange = () => edit(() => put(i.value));
   return row(label, i);
 }
@@ -500,9 +502,9 @@ function color(label, get, put) {
   i.onchange = () => edit(() => put(i.value.toUpperCase()));
   return row(label, i);
 }
-const buttons = (...list) => h('div', { className: 'buttons' }, ...list.map(([t, onclick, props]) => h('button', { onclick, ...props }, t)));
+const buttons = (...list) => h('div', { className: 'buttons' }, ...list.map(([t, onclick, props]) => h('button', { onclick, ...props }, say(t))));
 const pair = (...c) => h('div', { className: 'pair' }, ...c);
-const heading = t => h('h3', {}, t);
+const heading = t => h('h3', {}, say(t));
 const sources = () => Object.fromEntries(Object.keys(doc.data).map(s => [s, s]));
 const fieldPaths = (source, type) => Object.fromEntries(Object.entries(doc.data).filter(([s]) => !source || s === source).flatMap(([s, d]) => Object.entries(d.fields).filter(([, f]) => !type || f.type === type).map(([f]) => [`${s}.${f}`, `${s}.${f}`])));
 
@@ -520,7 +522,7 @@ function renderPanel() {
 
 function multiPanel() {
   const first = selection[0].box, each = f => () => edit(() => selection.forEach(e => { f(e.box, first); e.box = e.box.map(mm); }));
-  return [h('h2', {}, `${selection.length} nesne seçili`), h('p', { className: 'hint' }, 'İlk seçilene göre:'),
+  return [h('h2', {}, say('{0} nesne seçili', selection.length)), h('p', { className: 'hint' }, say('İlk seçilene göre:')),
     heading('Hizala'), buttons(['Sol', each((b, f) => { b[0] = f[0]; })], ['Orta', each((b, f) => { b[0] = f[0] + (f[2] - b[2]) / 2; })], ['Sağ', each((b, f) => { b[0] = f[0] + f[2] - b[2]; })], ['Üst', each((b, f) => { b[1] = f[1]; })], ['Alt', each((b, f) => { b[1] = f[1] + f[3] - b[3]; })]),
     heading('Boyut'), buttons(['Aynı genişlik', each((b, f) => { b[2] = f[2]; })], ['Aynı yükseklik', each((b, f) => { b[3] = f[3]; })]),
     buttons(['Çoğalt', duplicate], ['Sil', removeSelected, { className: 'danger' }])];
@@ -528,7 +530,7 @@ function multiPanel() {
 
 function fontPanel(el, fallback) {
   const f = () => el.font ?? fallback, change = (k, v) => { el.font = { ...f() }; set(el.font, k, v, false); };
-  const toggle = (k, t, title) => h('button', { title, 'aria-pressed': !!f()[k], onclick: () => edit(() => change(k, !f()[k])) }, t);
+  const toggle = (k, t, title) => h('button', { title: say(title), 'aria-pressed': !!f()[k], onclick: () => edit(() => change(k, !f()[k])) }, say(t));
   const names = h('datalist', { id: 'fonts' }, ...['Arial', 'Times New Roman', 'Courier New'].map(value => h('option', { value })));
   return [heading('Yazı'), names, txt('Yazı tipi', () => f().family, v => v.trim() && change('family', v.trim()), { list: 'fonts' }),
     num('Punto', () => f().size, v => change('size', v), { min: 1 }),
@@ -543,10 +545,10 @@ function borderPanel(o) {
 }
 
 function elementPanel(el) {
-  const out = [h('h2', {}, TOOLS[el.type]), txt('Ad', () => el.name, v => rename(el, v))], d = defaultsText();
+  const out = [h('h2', {}, say(TOOLS[el.type])), txt('Ad', () => el.name, v => rename(el, v))], d = defaultsText();
   if (el.type === 'text') {
     out.push(txt('Metin', () => el.text, v => { el.text = v; }, { area: true }), insertField(el),
-      txt('Biçim', () => el.format, v => set(el, 'format', v)), h('p', { className: 'hint' }, 'Örnek: #,##0.00  ·  dd.MM.yyyy  ·  HH:mm'),
+      txt('Biçim', () => el.format, v => set(el, 'format', v)), h('p', { className: 'hint' }, say('Örnek: #,##0.00  ·  dd.MM.yyyy  ·  HH:mm')),
       pick('Yatay', { left: 'Sola', center: 'Ortaya', right: 'Sağa', justify: 'İki yana' }, () => el.align ?? 'left', v => set(el, 'align', v, 'left')),
       pick('Dikey', { top: 'Üste', middle: 'Ortaya', bottom: 'Alta' }, () => el.valign ?? 'top', v => set(el, 'valign', v, 'top')),
       check('Büyüyebilir', () => el.canGrow, v => set(el, 'canGrow', v, false)), check('Alta kaydır', () => el.wrap !== false, v => set(el, 'wrap', v, true)),
@@ -574,10 +576,10 @@ function insertField(el) {
   const source = Object.keys(doc.data), totals = {};
   const band = bandOf(el);
   if (['groupHeader', 'groupFooter', 'reportTitle', 'reportSummary', 'columnFooter', 'pageFooter'].includes(band?.type)) {
-    for (const s of source) { totals[`count(${s})`] = `Adet: ${s}`; for (const [f, { type }] of Object.entries(doc.data[s].fields)) if (type === 'number' || type === 'integer') totals[`sum(${s}.${f})`] = `Toplam: ${s}.${f}`; }
+    for (const s of source) { totals[`count(${s})`] = say('Adet: {0}', s); for (const [f, { type }] of Object.entries(doc.data[s].fields)) if (type === 'number' || type === 'integer') totals[`sum(${s}.${f})`] = say('Toplam: {0}', `${s}.${f}`); }
   }
   const options = { '': 'seç…', ...fieldPaths(), ...totals, 'page.number': 'Sayfa numarası', 'page.total': 'Toplam sayfa', ...(band?.type === 'data' && { 'row.number': 'Satır numarası' }) };
-  return pick('Alan ekle', options, () => '', v => { if (v) el.text = el.type === 'barcode' || el.text === 'Metin' ? `{${v}}` : el.text + `{${v}}`; });
+  return pick('Alan ekle', options, () => '', v => { if (v) el.text = el.type === 'barcode' || el.text === say('Metin') ? `{${v}}` : el.text + `{${v}}`; });
 }
 function order(el, dir) {
   edit(() => { const list = bandOf(el).elements, i = list.indexOf(el), j = i + dir; if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]]; });
@@ -585,7 +587,7 @@ function order(el, dir) {
 
 function bandPanel(band) {
   const item = bandList().find(x => x.band === band);
-  const out = [h('h2', {}, BANDS[band.type] + ' bandı'), txt('Ad', () => band.name, v => rename(band, v)), num('Yükseklik', () => band.height, v => { band.height = v; }, { min: 0 }),
+  const out = [h('h2', {}, say('{0} bandı', say(BANDS[band.type]))), txt('Ad', () => band.name, v => rename(band, v)), num('Yükseklik', () => band.height, v => { band.height = v; }, { min: 0 }),
     check('Büyüyebilir', () => band.canGrow, v => set(band, 'canGrow', v, false)), check('Küçülebilir', () => band.canShrink, v => set(band, 'canShrink', v, false))];
   if (band.type === 'data') {
     const used = () => band.sort?.length || band.groups?.length;
@@ -599,16 +601,16 @@ function bandPanel(band) {
 }
 const ORDERS = { ascending: 'Artan', descending: 'Azalan', none: 'Sıralama' };
 function groupOptions(g) {
-  return [heading(`Grup: ${g.by}`), pick('Sıra', { ...ORDERS, none: 'Veri sırası' }, () => g.order ?? 'ascending', v => set(g, 'order', v, 'ascending')),
+  return [heading(say('Grup: {0}', g.by)), pick('Sıra', { ...ORDERS, none: 'Veri sırası' }, () => g.order ?? 'ascending', v => set(g, 'order', v, 'ascending')),
     check('Yeni sayfada', () => g.newPage, v => set(g, 'newPage', v, false)), check('Başlığı yinele', () => g.repeatHeader, v => set(g, 'repeatHeader', v, false)),
     check('Veriyle birlikte', () => g.keepWithData, v => set(g, 'keepWithData', v, false))];
 }
 function groupPanel(band) {
   const out = [heading('Gruplar')], groups = band.groups ?? [];
-  const make = (type, t) => ({ type, name: uniqueName(type === 'groupHeader' ? 'GrupBasligi' : 'GrupAlti'), height: 8, elements: [{ type: 'text', name: uniqueName('Metin'), box: [0, 1, 80, 6], text: t, font: { ...defaultsText().font, bold: true } }] });
+  const make = (type, t) => ({ type, name: uniqueName(say(type === 'groupHeader' ? 'GrupBasligi' : 'GrupAlti')), height: 8, elements: [{ type: 'text', name: uniqueName(say('Metin')), box: [0, 1, 80, 6], text: t, font: { ...defaultsText().font, bold: true } }] });
   for (const g of groups) {
     const card = h('div', { className: 'card' }, ...groupOptions(g));
-    const missing = [['header', 'groupHeader', 'Başlık ekle', `{${g.by}}`], ['footer', 'groupFooter', 'Alt bant ekle', `Adet: {count(${band.source})}`]].filter(([k]) => !g[k]);
+    const missing = [['header', 'groupHeader', 'Başlık ekle', `{${g.by}}`], ['footer', 'groupFooter', 'Alt bant ekle', say('Adet: {0}', `{count(${band.source})}`)]].filter(([k]) => !g[k]);
     card.append(buttons(...missing.map(([k, type, t, text]) => [t, () => edit(() => { g[k] = make(type, text); })]),
       ['Grubu kaldır', () => edit(() => { groups.splice(groups.indexOf(g), 1); if (!groups.length) delete band.groups; }), { className: 'danger' }]));
     out.push(card);
@@ -618,7 +620,7 @@ function groupPanel(band) {
     const g = { by: v };
     (band.groups ??= []).push(g);
     g.header = make('groupHeader', `{${v}}`);
-    g.footer = make('groupFooter', `Adet: {count(${band.source})}`);
+    g.footer = make('groupFooter', say('Adet: {0}', `{count(${band.source})}`));
   }));
   return out;
 }
@@ -631,18 +633,18 @@ function sortPanel(band) {
 
 function reportPanel() {
   const p = page(), sizes = { '210,297': 'A4 dikey', '297,210': 'A4 yatay', '148,210': 'A5 dikey', '210,148': 'A5 yatay' }, side = (t, i) => num(t, () => p.margins[i], v => { p.margins[i] = v; }, { min: 0 });
-  const out = [h('h2', {}, 'Rapor'), txt('Ad', () => doc.name, v => { if (v.trim()) doc.name = v.trim(); })];
+  const out = [h('h2', {}, say('Rapor')), txt('Ad', () => doc.name, v => { if (v.trim()) doc.name = v.trim(); })];
   if (doc.pages.length > 1) out.push(row('Sayfa', h('select', { onchange: e => { pageIndex = +e.target.value; select([]); } }, ...doc.pages.map((x, i) => h('option', { value: i, selected: i === pageIndex }, x.name)))));
   out.push(heading('Kâğıt (mm)'), pick('Boyut', sizes, () => p.size.join(), v => { p.size = v.split(',').map(Number); }),
     pair(num('En', () => p.size[0], v => { p.size[0] = v; }, { min: 10 }), num('Boy', () => p.size[1], v => { p.size[1] = v; }, { min: 10 })),
     heading('Kenar boşluğu (mm)'), pair(side('Üst', 0), side('Alt', 2), side('Sol', 3), side('Sağ', 1)),
     heading('Sayılar'), pick('Ayraçlar', { ',.': '1.234,50', '.,': '1,234.50' }, () => (doc.numbers?.decimal ?? '.') + (doc.numbers?.group ?? ','), v => { doc.numbers = { decimal: v[0], group: v[1] }; }));
-  out.push(heading('Yazı tipleri'), h('p', { className: 'hint' }, 'Arial, Times New Roman ve Courier New hazır gelir. Başkasını kullanacaksan dosyasını yükle; sayfa kapanana kadar geçerlidir.'),
-    buttons(['TTF yükle', () => pickFile('.ttf', guard(async f => { await Engine.addFont(new Uint8Array(await f.arrayBuffer())); status(`${f.name} yüklendi.`); }))]));
+  out.push(heading('Yazı tipleri'), h('p', { className: 'hint' }, say('Arial, Times New Roman ve Courier New hazır gelir. Başkasını kullanacaksan dosyasını yükle; sayfa kapanana kadar geçerlidir.')),
+    buttons(['TTF yükle', () => pickFile('.ttf', guard(async f => { await Engine.addFont(new Uint8Array(await f.arrayBuffer())); status(say('{0} yüklendi.', f.name)); }))]));
   const unused = Object.entries(doc.data).flatMap(([s, d]) => Object.keys(d.fields).map(f => [s, f])), body = JSON.stringify(doc.pages);
   const removable = Object.fromEntries(unused.filter(([s, f]) => !new RegExp(`[{("]${RegExp.escape ? RegExp.escape(`${s}.${f}`) : `${s}.${f}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[})"]`).test(body)).map(([s, f]) => [`${s}.${f}`, `${s}.${f}`]));
   if (Object.keys(removable).length) out.push(heading('Veri'), pick('Alan sil', { '': 'kullanılmayan…', ...removable }, () => '', v => { const [s, f] = v.split('.'); if (f) delete doc.data[s].fields[f]; }));
-  out.push(h('p', { className: 'hint' }, 'Nesneye veya banda tıklayınca ayarları burada çıkar. Shift ile birden çok nesne seçilir, Alt ile ızgara kapanır.'));
+  out.push(h('p', { className: 'hint' }, say('Nesneye veya banda tıklayınca ayarları burada çıkar. Shift ile birden çok nesne seçilir, Alt ile ızgara kapanır.')));
   return out;
 }
 
@@ -655,7 +657,7 @@ function pasteInto(items, offset) {
   edit(() => {
     const added = items.map(({ el, band }) => {
       const copy = structuredClone(el), target = allBands().find(b => b.name === band && bandList().some(x => x.band === b)) ?? targetBand();
-      copy.name = uniqueName(el.name.replace(/\d+$/, '') || 'Nesne');
+      copy.name = uniqueName(el.name.replace(/\d+$/, '') || say('Nesne'));
       copy.box[0] = mm(copy.box[0] + offset); copy.box[1] = mm(copy.box[1] + offset);
       target.elements.push(copy);
       return copy;
@@ -674,33 +676,33 @@ function pickFile(accept, done) {
 }
 const guard = f => async (...a) => { try { await f(...a); } catch (e) { if (e.name !== 'AbortError') status(e.message, true); } };
 const PICKER = { types: [{ description: 'Rapido raporu', accept: { 'application/json': ['.qrpt'] } }] };
-const confirmLoss = () => snapshot() === savedState || confirm('Kaydedilmemiş değişiklikler silinecek. Devam edilsin mi?');
+const confirmLoss = () => snapshot() === savedState || confirm(say('Kaydedilmemiş değişiklikler silinecek. Devam edilsin mi?'));
 
 const openFile = guard(async () => {
   if (!confirmLoss()) return;
-  const use = async (file, handle) => { load(await file.text(), file.name); fileHandle = handle; data = null; render(); status(`${file.name} açıldı.`); };
+  const use = async (file, handle) => { load(await file.text(), file.name); fileHandle = handle; data = null; render(); status(say('{0} açıldı.', file.name)); };
   if (window.showOpenFilePicker) { const [handle] = await showOpenFilePicker(PICKER); await use(await handle.getFile(), handle); }
   else pickFile('.qrpt', guard(f => use(f, null)));
 });
 /** FastReport raporunu dönüştürücüden geçirip açar; asıl dosyaya dokunulmaz. */
 const importFile = () => pickFile('.frx', guard(async file => {
   if (!confirmLoss()) return;
-  status(`${file.name} dönüştürülüyor…`);
+  status(say('{0} dönüştürülüyor…', file.name));
   const name = file.name.replace(/\.frx$/i, '');
-  const result = await Engine.importFrx(new Uint8Array(await file.arrayBuffer()), name).catch(e => { throw new Error(`${file.name} içeri aktarılamadı: ${e.message}`); });
+  const result = await Engine.importFrx(new Uint8Array(await file.arrayBuffer()), name).catch(e => { throw new Error(say('{0} içeri aktarılamadı: {1}', file.name, say(e.message))); });
   load(result.report, name + '.qrpt');
   fileHandle = null; data = null; savedState = '';
   render();
   const manual = result.issues.filter(i => i.manual);
-  status(`${file.name} içeri aktarıldı.` + (manual.length ? ` ${manual.length} konu elle düzeltilmeli.` : ' Kaydetmeyi unutma.'));
+  status(say(manual.length ? '{0} içeri aktarıldı. {1} konu elle düzeltilmeli.' : '{0} içeri aktarıldı. Kaydetmeyi unutma.', file.name, manual.length));
   if (result.issues.length) showIssues(file.name, manual, result.issues.filter(i => !i.manual));
 }));
 function showIssues(name, manual, info) {
   const list = items => h('ul', {}, ...items.map(i => h('li', {}, i.text)));
-  const box = h('dialog', { className: 'issues' }, h('h2', {}, `${name} içeri aktarıldı`),
-    ...(manual.length ? [h('h3', {}, 'Çevrilemeyen, elle düzeltmen gerekenler'), list(manual)] : []),
-    ...(info.length ? [h('h3', {}, 'Bilgi'), list(info)] : []),
-    h('div', { className: 'buttons' }, h('button', { className: 'primary', onclick: () => box.close() }, 'Tamam')));
+  const box = h('dialog', { className: 'issues' }, h('h2', {}, say('{0} içeri aktarıldı', name)),
+    ...(manual.length ? [h('h3', {}, say('Çevrilemeyen, elle düzeltmen gerekenler')), list(manual)] : []),
+    ...(info.length ? [h('h3', {}, say('Bilgi')), list(info)] : []),
+    h('div', { className: 'buttons' }, h('button', { className: 'primary', onclick: () => box.close() }, say('Tamam'))));
   box.onclose = () => box.remove();
   document.body.append(box);
   box.showModal();
@@ -721,7 +723,7 @@ const saveFile = guard(async () => {
   }
   savedState = snapshot();
   render();
-  status(`${fileName} kaydedildi.`);
+  status(say('{0} kaydedildi.', fileName));
 });
 
 const chooseImage = el => pickFile('image/png,image/jpeg,image/gif,image/bmp', guard(async file => {
@@ -739,21 +741,21 @@ const preview = guard(async () => {
   status('PDF hazırlanıyor…');
   $('preview').disabled = true;
   try {
-    const result = await Engine.render(serialize(), JSON.stringify(data ?? sampleData()), usedFonts()).catch(e => { throw new Error('PDF basılamadı: ' + e.message); });
+    const result = await Engine.render(serialize(), JSON.stringify(data ?? sampleData()), usedFonts()).catch(e => { throw new Error(say('PDF basılamadı: {0}', say(e.message))); });
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
     pdfUrl = URL.createObjectURL(new Blob([result.pdf], { type: 'application/pdf' }));
     $('pdf').src = pdfUrl;
     $('download').href = pdfUrl; $('download').download = doc.name + '.pdf';
-    $('viewerInfo').textContent = data ? 'yüklenen veriyle' : 'otomatik örnek veriyle';
+    $('viewerInfo').textContent = say(data ? 'yüklenen veriyle' : 'otomatik örnek veriyle');
     $('warnings').replaceChildren(...result.warnings.map(w => h('li', {}, w)));
     $('viewer').showModal();
-    status(result.warnings.length ? `PDF hazır, ${result.warnings.length} uyarı var.` : 'PDF hazır.');
+    status(result.warnings.length ? say('PDF hazır, {0} uyarı var.', result.warnings.length) : 'PDF hazır.');
   } finally { $('preview').disabled = false; }
 });
 
-function status(text, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
+function status(text, error = false) { $('status').textContent = say(text); $('status').className = error ? 'error' : ''; }
 function setZoom(z) { zoom = Math.min(4, Math.max(0.25, z)); render(); }
-function fit() { setZoom(Math.min(1.5, Math.floor((stage.clientWidth - 154) / (page().size[0] * PX) * 20) / 20)); }
+function fit() { setZoom(Math.min(1.5, Math.floor((stage.clientWidth - 184) / (page().size[0] * PX) * 20) / 20)); }
 
 $('new').onclick = () => { if (confirmLoss()) { load(JSON.stringify(blank()), ''); fileHandle = null; data = null; render(); status('Yeni rapor.'); } };
 $('open').onclick = openFile;
@@ -788,5 +790,21 @@ addEventListener('keydown', e => {
   if (move) { e.preventDefault(); edit(() => selection.forEach(el => { el.box[0] = mm(el.box[0] + move[0]); el.box[1] = mm(el.box[1] + move[1]); })); }
 });
 
+const WELCOME = 'Başlamak için bir rapor aç, .frx içeri aktar ya da veri yükleyip alanları sürükle.';
+function setLanguage(next) {
+  const untouched = !fileName && !undo.length && !redo.length; // boş raporun adları da yeni dile geçsin
+  language = next;
+  try { localStorage.setItem('rapido.language', next); } catch { /* depolama kapalı olabilir */ }
+  $('language').value = next;
+  translatePage();
+  renderPalette();
+  if (untouched) load(JSON.stringify(blank()), ''); else render();
+  status(untouched ? WELCOME : '');
+}
+$('language').append(...Object.entries(LANGUAGES).map(([value, l]) => h('option', { value, selected: value === language }, l.name)));
+$('language').onchange = e => setLanguage(e.target.value);
+
+translatePage();
+renderPalette();
 load(JSON.stringify(blank()), '');
-status('Başlamak için bir rapor aç, .frx içeri aktar ya da veri yükleyip alanları sürükle.');
+status(WELCOME);

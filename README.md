@@ -12,7 +12,7 @@ Design banded reports by drag and drop, bind them to JSON data and get vector PD
 
 ## Features
 
-- **Visual report designer** in the browser: drag and drop, snapping, undo/redo, live PDF preview
+- **Visual report designer** in the browser, in English and Turkish: drag and drop, snapping, undo/redo, live PDF preview
 - **Banded reports**: report title, page header/footer, column header, data, summary, multi-column labels
 - **Grouping and totals**: nested groups, `sum`, `avg`, `min`, `max`, `count` per group, page or report
 - **Barcodes**: QR Code, Code 128, EAN-13, EAN-8, Code 39, ITF
@@ -36,13 +36,13 @@ node designer/build.mjs
 
 Open `dist/rapido.html` with a double click. It is a single file and works offline. To host the designer, copy `dist/web/` to any static web server.
 
-Then open `examples/odeme-listesi.qrpt` and load `examples/odemeler.json` as data.
+Then open `examples/payments.qrpt` and load `examples/payments.json` as data.
 
 ## Create a PDF from the command line
 
 ```sh
 cd engine
-cargo run --release -- ../examples/odeme-listesi.qrpt ../examples/odemeler.json report.pdf
+cargo run --release -- ../examples/payments.qrpt ../examples/payments.json report.pdf
 ```
 
 ## Create a PDF from C# / .NET
@@ -59,7 +59,7 @@ The package is not on NuGet yet. Build the engine with `cargo build --release` i
 
 ## Convert FastReport .frx files
 
-Use **İçeri aktar** (Import) in the designer, or the command line:
+Use **Import** in the designer, or the command line:
 
 ```sh
 cd converter
@@ -77,9 +77,9 @@ Scripts, matrix objects and calculated expressions are not converted; they are l
 | `converter/` | FastReport `.frx` converter |
 | `bindings/dotnet/` | C# binding and example |
 | `spec/` | `.qrpt` format and JSON Schema |
-| `examples/` | Example report and made-up data |
+| `examples/` | Example reports and made-up data |
 
-The user interface, messages and code comments are currently in Turkish. Help with translations is welcome.
+The designer is available in English and Turkish. Engine and converter messages and code comments are still in Turkish. To add a language to the designer, add a dictionary to [`designer/web/i18n.js`](designer/web/i18n.js).
 
 ## Contributing
 

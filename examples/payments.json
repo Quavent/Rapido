@@ -1,0 +1,404 @@
+{
+ "Payment": [
+  {
+   "Grade": 5,
+   "Section": "B",
+   "Name": "Ian",
+   "No": 1003,
+   "Fee": 1002.995,
+   "Rate": 0.075,
+   "Barcode": "8690000000036",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "A",
+   "Name": "Adam",
+   "No": 1019,
+   "Fee": -301.1,
+   "Rate": 0.475,
+   "Barcode": "8690000000197",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "B",
+   "Name": "Sophie",
+   "No": 1022,
+   "Fee": 1021.995,
+   "Rate": 0.55,
+   "Barcode": "8690000000227",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "A",
+   "Name": "Emma",
+   "No": 1026,
+   "Fee": 1260.5,
+   "Rate": 0.65,
+   "Barcode": "8690000000265",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "A",
+   "Name": "Jack",
+   "No": 1037,
+   "Fee": -283.1,
+   "Rate": 0.925,
+   "Barcode": "8690000000371",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "A",
+   "Name": "Emma",
+   "No": 1036,
+   "Fee": -284.1,
+   "Rate": 0.9,
+   "Barcode": "8690000000364",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "B",
+   "Name": "Hugo",
+   "No": 1034,
+   "Fee": -286.1,
+   "Rate": 0.85,
+   "Barcode": "8690000000340",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "A",
+   "Name": "Oscar",
+   "No": 1001,
+   "Fee": 1.1,
+   "Rate": 0.025,
+   "Barcode": "8690000000012",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "B",
+   "Name": "Grace",
+   "No": 1005,
+   "Fee": 5.1,
+   "Rate": 0.125,
+   "Barcode": "8690000000050",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "B",
+   "Name": "Grace",
+   "No": 1035,
+   "Fee": 35.1,
+   "Rate": 0.875,
+   "Barcode": "8690000000357",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "A",
+   "Name": "Hugo",
+   "No": 1014,
+   "Fee": 1013.995,
+   "Rate": 0.35,
+   "Barcode": "8690000000142",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "A",
+   "Name": "Grace",
+   "No": 1025,
+   "Fee": -295.1,
+   "Rate": 0.625,
+   "Barcode": "8690000000258",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "B",
+   "Name": "Hugo",
+   "No": 1004,
+   "Fee": 15254.75,
+   "Rate": 0.1,
+   "Barcode": "8690000000043",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "A",
+   "Name": "Alice",
+   "No": 1000,
+   "Fee": 999.995,
+   "Rate": 0.0,
+   "Barcode": "8690000000005",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "B",
+   "Name": "Grace",
+   "No": 1015,
+   "Fee": 1014.995,
+   "Rate": 0.375,
+   "Barcode": "8690000000159",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "B",
+   "Name": "Alice",
+   "No": 1010,
+   "Fee": 1244.5,
+   "Rate": 0.25,
+   "Barcode": "8690000000104",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "A",
+   "Name": "Jack",
+   "No": 1007,
+   "Fee": 7.1,
+   "Rate": 0.175,
+   "Barcode": "8690000000074",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "B",
+   "Name": "Jack",
+   "No": 1027,
+   "Fee": 1261.5,
+   "Rate": 0.675,
+   "Barcode": "8690000000272",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "B",
+   "Name": "Adam",
+   "No": 1029,
+   "Fee": 29.1,
+   "Rate": 0.725,
+   "Barcode": "8690000000296",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "B",
+   "Name": "Jack",
+   "No": 1017,
+   "Fee": 17.1,
+   "Rate": 0.425,
+   "Barcode": "8690000000173",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "B",
+   "Name": "Oscar",
+   "No": 1011,
+   "Fee": -309.1,
+   "Rate": 0.275,
+   "Barcode": "8690000000111",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "A",
+   "Name": "Zoe",
+   "No": 1018,
+   "Fee": 18.1,
+   "Rate": 0.45,
+   "Barcode": "8690000000180",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "A",
+   "Name": "Sophie",
+   "No": 1012,
+   "Fee": 15262.75,
+   "Rate": 0.3,
+   "Barcode": "8690000000128",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "B",
+   "Name": "Ian",
+   "No": 1033,
+   "Fee": 15283.75,
+   "Rate": 0.825,
+   "Barcode": "8690000000333",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "B",
+   "Name": "Adam",
+   "No": 1039,
+   "Fee": 39.1,
+   "Rate": 0.975,
+   "Barcode": "8690000000395",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "B",
+   "Name": "Adam",
+   "No": 1009,
+   "Fee": 9.1,
+   "Rate": 0.225,
+   "Barcode": "8690000000098",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "A",
+   "Name": "Alice",
+   "No": 1020,
+   "Fee": -300.1,
+   "Rate": 0.5,
+   "Barcode": "8690000000203",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "A",
+   "Name": "Hugo",
+   "No": 1024,
+   "Fee": 24.1,
+   "Rate": 0.6,
+   "Barcode": "8690000000241",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "A",
+   "Name": "Sophie",
+   "No": 1032,
+   "Fee": 1266.5,
+   "Rate": 0.8,
+   "Barcode": "8690000000326",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "B",
+   "Name": "Oscar",
+   "No": 1021,
+   "Fee": 1020.995,
+   "Rate": 0.525,
+   "Barcode": "8690000000210",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "A",
+   "Name": "Alice",
+   "No": 1030,
+   "Fee": 1264.5,
+   "Rate": 0.75,
+   "Barcode": "8690000000302",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "B",
+   "Name": "Emma",
+   "No": 1016,
+   "Fee": -304.1,
+   "Rate": 0.4,
+   "Barcode": "8690000000166",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "A",
+   "Name": "Ian",
+   "No": 1013,
+   "Fee": 13.1,
+   "Rate": 0.325,
+   "Barcode": "8690000000135",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "A",
+   "Name": "Oscar",
+   "No": 1031,
+   "Fee": 15281.75,
+   "Rate": 0.775,
+   "Barcode": "8690000000319",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "A",
+   "Name": "Zoe",
+   "No": 1038,
+   "Fee": -282.1,
+   "Rate": 0.95,
+   "Barcode": "8690000000388",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "A",
+   "Name": "Sophie",
+   "No": 1002,
+   "Fee": 2.1,
+   "Rate": 0.05,
+   "Barcode": "8690000000029",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 5,
+   "Section": "A",
+   "Name": "Emma",
+   "No": 1006,
+   "Fee": -314.1,
+   "Rate": 0.15,
+   "Barcode": "8690000000067",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "B",
+   "Name": "Ian",
+   "No": 1023,
+   "Fee": 1022.995,
+   "Rate": 0.575,
+   "Barcode": "8690000000234",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 7,
+   "Section": "A",
+   "Name": "Zoe",
+   "No": 1008,
+   "Fee": 1242.5,
+   "Rate": 0.2,
+   "Barcode": "8690000000081",
+   "Date": "2026-06-07T09:30:00"
+  },
+  {
+   "Grade": 6,
+   "Section": "B",
+   "Name": "Zoe",
+   "No": 1028,
+   "Fee": 1027.995,
+   "Rate": 0.7,
+   "Barcode": "8690000000289",
+   "Date": "2026-06-07T09:30:00"
+  }
+ ]
+}

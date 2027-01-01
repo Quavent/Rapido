@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src data: blob:; frame-src blob:">
-<title>Rapido – Rapor Tasarımcısı</title>
+<title>Rapido – Report Designer</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -27,6 +27,7 @@
     <output id="zoom"></output>
     <button id="zoomIn" aria-label="Yakınlaştır">+</button>
   </div>
+  <select id="language" aria-label="Dil"></select>
   <button id="preview" class="primary" title="F5">PDF önizle</button>
 </header>
 <main>
@@ -55,6 +56,7 @@
   <iframe id="pdf" title="PDF önizleme"></iframe>
 </dialog>
 <input type="file" id="file" hidden>
+<script src="i18n.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 </body>

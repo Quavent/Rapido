@@ -1,0 +1,430 @@
+{
+  "qrpt": "0.1",
+  "name": "Payment List",
+  "data": {
+    "Payment": {
+      "fields": {
+        "Grade": {
+          "type": "integer"
+        },
+        "Section": {
+          "type": "string"
+        },
+        "Name": {
+          "type": "string"
+        },
+        "No": {
+          "type": "integer"
+        },
+        "Fee": {
+          "type": "number"
+        },
+        "Rate": {
+          "type": "number"
+        },
+        "Barcode": {
+          "type": "string"
+        },
+        "Date": {
+          "type": "datetime"
+        }
+      }
+    }
+  },
+  "defaults": {
+    "text": {
+      "font": {
+        "family": "Arial",
+        "size": 10
+      },
+      "padding": [
+        0,
+        0.53,
+        0,
+        0.53
+      ],
+      "inset": 0.1667
+    }
+  },
+  "numbers": {
+    "decimal": ".",
+    "group": ","
+  },
+  "pages": [
+    {
+      "name": "Page1",
+      "size": [
+        210,
+        297
+      ],
+      "margins": [
+        10,
+        10,
+        10,
+        10
+      ],
+      "bands": [
+        {
+          "type": "pageHeader",
+          "name": "Header",
+          "height": 8,
+          "elements": [
+            {
+              "type": "text",
+              "name": "Text1",
+              "box": [
+                0,
+                1,
+                100,
+                6
+              ],
+              "text": "Payment List  {page.number}/{page.total}",
+              "font": {
+                "family": "Arial",
+                "size": 10,
+                "bold": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "data",
+          "name": "Data1",
+          "height": 8,
+          "source": "Payment",
+          "sort": [
+            {
+              "by": "Payment.Name",
+              "descending": false
+            }
+          ],
+          "groups": [
+            {
+              "by": "Payment.Grade",
+              "order": "descending",
+              "header": {
+                "type": "groupHeader",
+                "name": "Group1",
+                "height": 8,
+                "elements": [
+                  {
+                    "type": "text",
+                    "name": "Text2",
+                    "box": [
+                      0,
+                      1,
+                      60,
+                      6
+                    ],
+                    "text": "Grade {Payment.Grade}",
+                    "font": {
+                      "family": "Arial",
+                      "size": 10,
+                      "bold": true
+                    }
+                  }
+                ]
+              },
+              "footer": {
+                "type": "groupFooter",
+                "name": "Footer1",
+                "height": 10,
+                "elements": [
+                  {
+                    "type": "text",
+                    "name": "Text12",
+                    "box": [
+                      10,
+                      1,
+                      70,
+                      6
+                    ],
+                    "text": "Grade total:",
+                    "font": {
+                      "family": "Arial",
+                      "size": 10,
+                      "bold": true
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "name": "Text13",
+                    "box": [
+                      80,
+                      1,
+                      40,
+                      6
+                    ],
+                    "text": "{sum(Payment.Fee)}",
+                    "format": "#,##0.00",
+                    "font": {
+                      "family": "Arial",
+                      "size": 10,
+                      "bold": true
+                    },
+                    "align": "right"
+                  }
+                ]
+              }
+            },
+            {
+              "by": "Payment.Section",
+              "header": {
+                "type": "groupHeader",
+                "name": "Group2",
+                "height": 8,
+                "elements": [
+                  {
+                    "type": "text",
+                    "name": "Text3",
+                    "box": [
+                      5,
+                      1,
+                      60,
+                      6
+                    ],
+                    "text": "Section {Payment.Section}",
+                    "font": {
+                      "family": "Arial",
+                      "size": 10,
+                      "bold": true
+                    }
+                  }
+                ]
+              },
+              "footer": {
+                "type": "groupFooter",
+                "name": "Footer2",
+                "height": 8,
+                "elements": [
+                  {
+                    "type": "text",
+                    "name": "Text10",
+                    "box": [
+                      10,
+                      1,
+                      70,
+                      6
+                    ],
+                    "text": "Section total ({count(Payment)} people):"
+                  },
+                  {
+                    "type": "text",
+                    "name": "Text11",
+                    "box": [
+                      80,
+                      1,
+                      40,
+                      6
+                    ],
+                    "text": "{sum(Payment.Fee)}",
+                    "format": "#,##0.00",
+                    "font": {
+                      "family": "Arial",
+                      "size": 10,
+                      "bold": true
+                    },
+                    "align": "right"
+                  }
+                ]
+              }
+            }
+          ],
+          "elements": [
+            {
+              "type": "text",
+              "name": "Text4",
+              "box": [
+                10,
+                1,
+                15,
+                6
+              ],
+              "text": "{row.number}"
+            },
+            {
+              "type": "text",
+              "name": "Text5",
+              "box": [
+                25,
+                1,
+                15,
+                6
+              ],
+              "text": "{row.index}"
+            },
+            {
+              "type": "text",
+              "name": "Text6",
+              "box": [
+                40,
+                1,
+                40,
+                6
+              ],
+              "text": "{Payment.Name}"
+            },
+            {
+              "type": "text",
+              "name": "Text7",
+              "box": [
+                80,
+                1,
+                40,
+                6
+              ],
+              "text": "{Payment.Fee}",
+              "format": "#,##0.00",
+              "align": "right"
+            },
+            {
+              "type": "text",
+              "name": "Text8",
+              "box": [
+                125,
+                1,
+                30,
+                6
+              ],
+              "text": "{Payment.Rate}",
+              "format": "#,##0.00%",
+              "align": "right"
+            },
+            {
+              "type": "text",
+              "name": "Text9",
+              "box": [
+                155,
+                1,
+                35,
+                6
+              ],
+              "text": "{Payment.Fee}",
+              "format": "'$'#,##0.00",
+              "align": "right"
+            }
+          ]
+        },
+        {
+          "type": "reportSummary",
+          "name": "Summary",
+          "height": 16,
+          "elements": [
+            {
+              "type": "text",
+              "name": "Text14",
+              "box": [
+                10,
+                1,
+                70,
+                6
+              ],
+              "text": "Grand total:"
+            },
+            {
+              "type": "text",
+              "name": "Text15",
+              "box": [
+                80,
+                1,
+                40,
+                6
+              ],
+              "text": "{sum(Payment.Fee)}",
+              "format": "#,##0.00 'USD'",
+              "font": {
+                "family": "Arial",
+                "size": 10,
+                "bold": true
+              },
+              "align": "right"
+            },
+            {
+              "type": "text",
+              "name": "Text16",
+              "box": [
+                125,
+                1,
+                30,
+                6
+              ],
+              "text": "{avg(Payment.Fee)}",
+              "format": "#,##0.000;(#,##0.000)",
+              "align": "right"
+            },
+            {
+              "type": "text",
+              "name": "Text17",
+              "box": [
+                80,
+                8,
+                40,
+                6
+              ],
+              "text": "{min(Payment.Fee)}",
+              "format": "#,##0.00",
+              "align": "right"
+            },
+            {
+              "type": "text",
+              "name": "Text18",
+              "box": [
+                125,
+                8,
+                30,
+                6
+              ],
+              "text": "{max(Payment.Fee)}",
+              "format": "#,##0.0",
+              "align": "right"
+            },
+            {
+              "type": "text",
+              "name": "Text19",
+              "box": [
+                155,
+                8,
+                35,
+                6
+              ],
+              "text": "{sum(Payment.Fee)}",
+              "align": "right"
+            }
+          ]
+        },
+        {
+          "type": "pageFooter",
+          "name": "PageFooter",
+          "height": 8,
+          "elements": [
+            {
+              "type": "text",
+              "name": "Text20",
+              "box": [
+                0,
+                1,
+                80,
+                6
+              ],
+              "text": "Page total: {sum(Payment.Fee)}",
+              "format": "#,##0.00"
+            },
+            {
+              "type": "text",
+              "name": "Text21",
+              "box": [
+                120,
+                1,
+                70,
+                6
+              ],
+              "text": "{Payment.Date}",
+              "format": "yyyy-MM-dd",
+              "align": "right"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

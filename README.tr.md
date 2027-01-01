@@ -4,7 +4,7 @@
 
 [English README](README.md)
 
-![Gruplu ve toplamlı ödeme raporunu gösteren Rapido rapor tasarımcısı](docs/designer.png)
+![Gruplu ve toplamlı ödeme raporunu gösteren Rapido rapor tasarımcısı](docs/tasarimci.png)
 
 Raporunu sürükle bırakla tasarla, JSON veriye bağla, metni seçilebilen vektörel PDF al. Motor Rust ile yazıldı ve tarayıcıda WebAssembly olarak çalışır; raporun ve verilerin bilgisayarından çıkmaz.
 
@@ -12,7 +12,7 @@ Raporunu sürükle bırakla tasarla, JSON veriye bağla, metni seçilebilen vekt
 
 ## Özellikler
 
-- **Görsel rapor tasarımcısı:** sürükle bırak, hizalama, geri alma, PDF önizleme
+- **Görsel rapor tasarımcısı** (Türkçe ve İngilizce): sürükle bırak, hizalama, geri alma, PDF önizleme
 - **Bantlı raporlar:** rapor başlığı, sayfa başlığı ve altı, sütun başlığı, veri, özet, çok sütunlu etiket
 - **Gruplama ve toplam:** iç içe gruplar; grup, sayfa veya rapor için toplam, ortalama, en az, en çok, adet
 - **Barkod:** karekod, Code 128, EAN-13, EAN-8, Code 39, ITF
