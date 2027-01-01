@@ -43,7 +43,7 @@ const Engine = (() => {
         new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
         return [ptr, bytes.length];
       });
-      const ptr = x[name](...args), head = new DataView(x.memory.buffer, ptr, 8);
+      const ptr = x[name](...args, language === 'tr' ? 1 : 0), head = new DataView(x.memory.buffer, ptr, 8);
       const json = head.getUint32(0, true), extra = head.getUint32(4, true);
       const result = JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer, ptr + 8, json)));
       result.bytes = new Uint8Array(x.memory.buffer, ptr + 8 + json, extra).slice();

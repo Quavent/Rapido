@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Uygulamanın verdiği satırlar, alan okuma, metin şablonları ve tarih biçimleri.
+use crate::lang::t;
 use crate::{expr::{self, Expr, Op}, model::*, number};
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Timelike};
 use rust_decimal::{prelude::ToPrimitive, Decimal};
@@ -44,14 +45,14 @@ impl<'a> Data<'a> {
     }
 
     pub fn count(&self, source: &str) -> Result<usize, String> {
-        if !self.report.data.contains_key(source) { return Err(format!("raporda '{source}' veri kaynağı tanımlı değil")); }
-        self.rows.get(source).map(Vec::len).ok_or_else(|| format!("'{source}' için veri verilmedi"))
+        if !self.report.data.contains_key(source) { return Err(t!("raporda '{source}' veri kaynağı tanımlı değil", "the report has no data source '{source}'")); }
+        self.rows.get(source).map(Vec::len).ok_or_else(|| t!("'{source}' için veri verilmedi", "no data was given for '{source}'"))
     }
 
     fn split<'p>(&self, path: &'p str) -> Result<(&'p str, &'p str, &'a Field), String> {
-        let (source, name) = path.split_once('.').ok_or_else(|| format!("geçersiz alan adı: {path}"))?;
+        let (source, name) = path.split_once('.').ok_or_else(|| t!("geçersiz alan adı: {path}", "invalid field name: {path}"))?;
         let field = self.report.data.get(source).and_then(|s| s.fields.get(name));
-        Ok((source, name, field.ok_or_else(|| format!("raporda '{path}' alanı tanımlı değil"))?))
+        Ok((source, name, field.ok_or_else(|| t!("raporda '{path}' alanı tanımlı değil", "the report has no field '{path}'"))?))
     }
 
     /// Kaynağın o anki satırındaki değer. Satır yoksa Null; satırda alan hiç yoksa hata.
@@ -65,7 +66,7 @@ impl<'a> Data<'a> {
         self.count(source)?;
         let Some(row) = self.rows[source].get(index) else { return Ok((&Value::Null, field.kind)) };
         let key = field.source.as_deref().unwrap_or(name);
-        let value = row.get(key).ok_or_else(|| format!("'{source}' verisinin {}. satırında '{key}' alanı yok", index + 1))?;
+        let value = row.get(key).ok_or_else(|| t!("'{source}' verisinin {}. satırında '{key}' alanı yok", "row {} of '{source}' has no field '{key}'", index + 1))?;
         Ok((value, field.kind))
     }
 
@@ -82,7 +83,7 @@ impl<'a> Data<'a> {
         let mut columns = vec![];
         for (by, descending) in keys {
             let (s, name, field) = self.split(by)?;
-            if s != source { return Err(format!("{}: sıralama veya grup alanı başka kaynaktan: {by}", band.name)); }
+            if s != source { return Err(t!("{}: sıralama veya grup alanı başka kaynaktan: {by}", "{}: sort or group field is from another source: {by}", band.name)); }
             for i in 0..count { self.cell(by, i)?; }
             columns.push((field.source.clone().unwrap_or_else(|| name.into()), descending));
         }
@@ -102,11 +103,11 @@ impl<'a> Data<'a> {
         Ok(match (kind, v) {
             (_, Value::Null) => Val::Null,
             (FieldKind::Integer | FieldKind::Number, v) => Val::Number(number::decimal(v)?),
-            (FieldKind::Datetime, v) => Val::Date(parse_date(v.as_str().ok_or("tarih ISO 8601 metni olmalı")?)?),
+            (FieldKind::Datetime, v) => Val::Date(parse_date(v.as_str().ok_or_else(|| t!("tarih ISO 8601 metni olmalı", "a date must be ISO 8601 text"))?)?),
             (_, Value::Bool(b)) => Val::Bool(*b),
             (_, Value::String(s)) => Val::Text(s.replace("\r\n", "\n")),
             (_, Value::Number(n)) => Val::Text(n.to_string()),
-            _ => return Err("liste veya nesne metin olarak basılamaz".into()),
+            _ => return Err(t!("liste veya nesne metin olarak basılamaz", "a list or object cannot be printed as text")),
         })
     }
 
@@ -126,12 +127,12 @@ impl<'a> Data<'a> {
 
     /// Koşul; boş değer yanlış sayılır.
     pub fn test(&self, text: &str) -> Result<bool, String> {
-        self.parse(text).and_then(|e| self.eval(&e, None)).and_then(truth).map_err(|e| format!("koşul {text}: {e}"))
+        self.parse(text).and_then(|e| self.eval(&e, None)).and_then(truth).map_err(|e| t!("koşul {text}: {e}", "condition {text}: {e}"))
     }
 
     fn eval(&self, e: &Expr, at: At) -> Result<Val, String> {
         let integer = |n: usize| Ok(Val::Number(n.into()));
-        let row = || self.row.ok_or("satır numarası yalnızca veri basılırken kullanılabilir");
+        let row = || self.row.ok_or_else(|| t!("satır numarası yalnızca veri basılırken kullanılabilir", "the row number is only available while printing data"));
         Ok(match e {
             Expr::Number(n) => Val::Number(*n),
             Expr::Text(s) => Val::Text(s.clone()),
@@ -150,8 +151,8 @@ impl<'a> Data<'a> {
             Expr::Binary(Op::Or, a, b) => Val::Bool(truth(self.eval(a, at)?)? || truth(self.eval(b, at)?)?),
             Expr::Binary(op, a, b) => return self.binary(*op, self.eval(a, at)?, self.eval(b, at)?),
             Expr::Call(f, args) if is_aggregate(f) => {
-                if at.is_some() { return Err("toplam içinde toplam kullanılamaz".into()); }
-                let [arg] = args.as_slice() else { return Err(format!("{f} bir değer ister")) };
+                if at.is_some() { return Err(t!("toplam içinde toplam kullanılamaz", "a total cannot contain another total")); }
+                let [arg] = args.as_slice() else { return Err(t!("{f} bir değer ister", "{f} needs one value")) };
                 return self.aggregate(f, arg);
             }
             Expr::Call(f, args) => return self.call(f, args, at),
@@ -164,7 +165,7 @@ impl<'a> Data<'a> {
             (Val::Date(x), Val::Date(y)) => Ok(x.cmp(y)),
             (Val::Text(x), Val::Text(y)) => Ok(if x == y { Ordering::Equal } else { turkish(x).cmp(&turkish(y)).then_with(|| x.cmp(y)) }),
             (Val::Bool(x), Val::Bool(y)) => Ok(x.cmp(y)),
-            _ => Err(format!("{} ile {} karşılaştırılamaz", kind(a), kind(b))),
+            _ => Err(t!("{} ile {} karşılaştırılamaz", "cannot compare {} with {}", kind(a), kind(b))),
         };
         if matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
             let (x, y) = (matches!(a, Val::Null), matches!(b, Val::Null));
@@ -176,7 +177,7 @@ impl<'a> Data<'a> {
         if op == Op::Join || op == Op::Add && (matches!(a, Val::Text(_)) || matches!(b, Val::Text(_))) {
             return Ok(Val::Text(self.show(a, None, &self.report.numbers)? + &self.show(b, None, &self.report.numbers)?));
         }
-        let big = || "sonuç çok büyük".to_string();
+        let big = || t!("sonuç çok büyük", "the result is too large");
         Ok(match (op, a, b) {
             (_, Val::Null, _) | (_, _, Val::Null) => Val::Null,
             (Op::Sub, Val::Date(x), Val::Date(y)) => Val::Number((Decimal::from((x - y).num_seconds()) / Decimal::from(86400)).normalize()),
@@ -188,7 +189,7 @@ impl<'a> Data<'a> {
             (op, a, b) => {
                 let (x, y) = (num(a)?, num(b)?);
                 if matches!(op, Op::Div | Op::Rem) && y.is_zero() {
-                    self.warnings.borrow_mut().push("sıfıra bölme: sonuç boş bırakıldı".into());
+                    self.warnings.borrow_mut().push(t!("sıfıra bölme: sonuç boş bırakıldı", "division by zero: the result was left empty"));
                     return Ok(Val::Null);
                 }
                 Val::Number(match op { Op::Add => x.checked_add(y), Op::Sub => x.checked_sub(y), Op::Mul => x.checked_mul(y), Op::Div => x.checked_div(y), _ => x.checked_rem(y) }.ok_or_else(big)?.normalize())
@@ -205,9 +206,9 @@ impl<'a> Data<'a> {
             "contains" | "starts" => 2..=2,
             "coalesce" => 1..=usize::MAX,
             "empty" | "abs" | "floor" | "ceil" | "upper" | "lower" | "trim" | "len" | "number" | "year" | "month" | "day" => 1..=1,
-            _ => return Err(format!("bilinmeyen işlev: {f}")),
+            _ => return Err(t!("bilinmeyen işlev: {f}", "unknown function: {f}")),
         };
-        if !arity.contains(&args.len()) { return Err(format!("{f}: değer sayısı yanlış")); }
+        if !arity.contains(&args.len()) { return Err(t!("{f}: değer sayısı yanlış", "{f}: wrong number of values")); }
         let get = |i: usize| self.eval(&args[i], at);
         let text = |i: usize| get(i).and_then(|v| self.show(v, None, &self.report.numbers));
         // Yalnızca gereken seçenek hesaplanır; if(x = 0, 0, a / x) güvenlidir.
@@ -215,7 +216,7 @@ impl<'a> Data<'a> {
             "if" => return get(if truth(get(0)?)? { 1 } else { 2 }),
             "coalesce" => { for i in 0..args.len() { let v = get(i)?; if !matches!(v, Val::Null) { return Ok(v); } } return Ok(Val::Null); }
             "now" | "today" => {
-                let now = self.now.ok_or("saat bilgisi verilmedi")?;
+                let now = self.now.ok_or_else(|| t!("saat bilgisi verilmedi", "the current time was not given"))?;
                 return Ok(Val::Date(if f == "now" { now } else { now.date().and_hms_opt(0, 0, 0).unwrap() }));
             }
             _ => {}
@@ -223,7 +224,7 @@ impl<'a> Data<'a> {
         let first = get(0)?;
         if f == "empty" { return Ok(Val::Bool(match first { Val::Null => true, Val::Text(s) => s.trim().is_empty(), _ => false })); }
         if matches!(first, Val::Null) { return Ok(match f { "len" => Val::Number(Decimal::ZERO), "contains" | "starts" => Val::Bool(false), _ => Val::Null }); }
-        let count = |i: usize| num(get(i)?)?.to_usize().ok_or_else(|| format!("{f}: 0 veya daha büyük tam sayı gerekli"));
+        let count = |i: usize| num(get(i)?)?.to_usize().ok_or_else(|| t!("{f}: 0 veya daha büyük tam sayı gerekli", "{f}: a whole number of 0 or more is needed"));
         Ok(match f {
             "abs" => Val::Number(num(first)?.abs()),
             "floor" => Val::Number(num(first)?.floor()),
@@ -234,7 +235,7 @@ impl<'a> Data<'a> {
             }
             "number" => match first { Val::Text(s) => Val::Number(number::decimal(&Value::String(s.trim().into()))?), v => Val::Number(num(v)?) },
             "year" | "month" | "day" => {
-                let Val::Date(d) = first else { return Err(format!("{f}: tarih bekleniyordu")) };
+                let Val::Date(d) = first else { return Err(t!("{f}: tarih bekleniyordu", "{f}: a date was expected")) };
                 Val::Number(match f { "year" => Decimal::from(d.year()), "month" => d.month().into(), _ => d.day().into() })
             }
             "text" => {
@@ -265,14 +266,14 @@ impl<'a> Data<'a> {
         let whole = match arg { Expr::Name(n) if self.report.data.contains_key(n) => Some(n.as_str()), _ => None };
         let mut found = vec![];
         expr::sources(arg, &mut found);
-        let source = match (whole, found.as_slice()) { (Some(s), _) => s, (None, [s]) => s, _ => return Err(format!("{function}: tek bir kaynağın alanları kullanılmalı")) };
+        let source = match (whole, found.as_slice()) { (Some(s), _) => s, (None, [s]) => s, _ => return Err(t!("{function}: tek bir kaynağın alanları kullanılmalı", "{function}: use fields of a single source")) };
         let count = self.count(source)?;
         let range = match &self.scope {
             Scope::All => 0..count,
             Scope::Rows(r) => r.get(source).cloned().unwrap_or(0..0),
-            Scope::None => return Err("toplam yalnızca grup başlığı/altı, rapor başlığı/özeti ve alt bilgi bantlarında kullanılabilir".into()),
+            Scope::None => return Err(t!("toplam yalnızca grup başlığı/altı, rapor başlığı/özeti ve alt bilgi bantlarında kullanılabilir", "totals are only available in group headers and footers, the report title and summary, and footer bands")),
         };
-        if whole.is_some() { return if function == "count" { Ok(Val::Number(range.len().into())) } else { Err(format!("{function}: alan adı gerekli")) }; }
+        if whole.is_some() { return if function == "count" { Ok(Val::Number(range.len().into())) } else { Err(t!("{function}: alan adı gerekli", "{function}: a field name is needed")) }; }
         let mut best: Option<Val> = None;
         let (mut sum, mut n) = (Decimal::ZERO, 0usize);
         for i in range {
@@ -286,8 +287,8 @@ impl<'a> Data<'a> {
                     if better { best = Some(v); }
                 }
                 _ => {
-                    let Val::Number(x) = v else { return Err("toplanan alan sayı olmalı".into()) };
-                    sum = sum.checked_add(x).ok_or("toplam çok büyük")?;
+                    let Val::Number(x) = v else { return Err(t!("toplanan alan sayı olmalı", "only numbers can be totaled")) };
+                    sum = sum.checked_add(x).ok_or_else(|| t!("toplam çok büyük", "the total is too large"))?;
                 }
             }
         }
@@ -309,8 +310,8 @@ impl<'a> Data<'a> {
             let c = &rest[i..i + 1];
             rest = &rest[i + 1..];
             if rest.starts_with(c) { out.push_str(c); rest = &rest[1..]; continue; }
-            if c == "}" { return Err(format!("eşi olmayan '}}': {template}")); }
-            let end = closing(rest).ok_or_else(|| format!("kapanmayan '{{': {template}"))?;
+            if c == "}" { return Err(t!("eşi olmayan '}}': {template}", "unmatched '}}': {template}")); }
+            let end = closing(rest).ok_or_else(|| t!("kapanmayan '{{': {template}", "unclosed '{{': {template}"))?;
             let name = rest[..end].trim();
             let shown = self.parse(name).and_then(|e| self.eval(&e, None)).and_then(|v| self.show(v, format, numbers));
             out.push_str(&shown.map_err(|e| format!("{{{name}}}: {e}"))?);
@@ -347,14 +348,17 @@ fn closing(text: &str) -> Option<usize> {
 
 fn is_aggregate(f: &str) -> bool { matches!(f, "sum" | "avg" | "min" | "max" | "count") }
 
-fn kind(v: &Val) -> &'static str {
-    match v { Val::Null => "boş", Val::Number(_) => "sayı", Val::Text(_) => "metin", Val::Bool(_) => "evet/hayır", Val::Date(_) => "tarih" }
+fn kind(v: &Val) -> String {
+    match v {
+        Val::Null => t!("boş", "empty"), Val::Number(_) => t!("sayı", "number"), Val::Text(_) => t!("metin", "text"),
+        Val::Bool(_) => t!("evet/hayır", "yes/no"), Val::Date(_) => t!("tarih", "date"),
+    }
 }
 fn truth(v: Val) -> Result<bool, String> {
-    match v { Val::Bool(b) => Ok(b), Val::Null => Ok(false), v => Err(format!("evet/hayır sonucu bekleniyordu, {} geldi", kind(&v))) }
+    match v { Val::Bool(b) => Ok(b), Val::Null => Ok(false), v => Err(t!("evet/hayır sonucu bekleniyordu, {} geldi", "a yes/no result was expected, got {}", kind(&v))) }
 }
 fn num(v: Val) -> Result<Decimal, String> {
-    match v { Val::Number(n) => Ok(n), v => Err(format!("sayı bekleniyordu, {} geldi", kind(&v))) }
+    match v { Val::Number(n) => Ok(n), v => Err(t!("sayı bekleniyordu, {} geldi", "a number was expected, got {}", kind(&v))) }
 }
 
 pub fn parse_date(s: &str) -> Result<NaiveDateTime, String> {
@@ -362,7 +366,7 @@ pub fn parse_date(s: &str) -> Result<NaiveDateTime, String> {
     DateTime::parse_from_rfc3339(s).map(|d| d.naive_local())
         .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f"))
         .or_else(|_| NaiveDate::parse_from_str(s, "%Y-%m-%d").map(|d| d.and_hms_opt(0, 0, 0).unwrap()))
-        .map_err(|_| format!("tarih okunamadı: '{s}'"))
+        .map_err(|_| t!("tarih okunamadı: '{s}'", "date could not be read: '{s}'"))
 }
 
 fn format_date(d: NaiveDateTime, pattern: &str) -> Result<String, String> {
@@ -380,13 +384,13 @@ fn format_date(d: NaiveDateTime, pattern: &str) -> Result<String, String> {
             ('H', 1 | 2) => d.hour(),
             ('m', 1 | 2) => d.minute(),
             ('s', 1 | 2) => d.second(),
-            _ if c.is_alphabetic() => return Err(format!("desteklenmeyen tarih biçimi: {pattern}")),
+            _ if c.is_alphabetic() => return Err(t!("desteklenmeyen tarih biçimi: {pattern}", "unsupported date format: {pattern}")),
             _ => { out.extend(std::iter::repeat_n(c, n)); continue; }
         };
         found = true;
         out.push_str(&format!("{number:0n$}"));
     }
-    if !found { return Err(format!("desteklenmeyen tarih biçimi: {pattern}")); }
+    if !found { return Err(t!("desteklenmeyen tarih biçimi: {pattern}", "unsupported date format: {pattern}")); }
     Ok(out)
 }
 

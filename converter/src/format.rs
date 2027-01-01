@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! FastReport biçim ayarlarını `#,##0.00` tarzı desene çevirir.
+use crate::lang::t;
 use crate::{Converter, Node};
 use serde_json::{json, Map, Value};
 
@@ -28,7 +29,7 @@ impl Converter<'_> {
         let kind = kind.unwrap();
         match custom.as_deref().and_then(standard).filter(|_| matches!(kind.as_str(), "Date" | "Time" | "Custom")) {
             Some(p) => { o.insert("format".into(), p.into()); }
-            None => self.manual(&n.name, format!("biçim çevrilmedi: {kind} {}", custom.unwrap_or_default())),
+            None => self.manual(&n.name, t!("biçim çevrilmedi: {kind} {}", "format not converted: {kind} {}", custom.unwrap_or_default())),
         }
     }
 
@@ -41,13 +42,13 @@ impl Converter<'_> {
         let positive = self.number(n, "Format.PositivePattern").unwrap_or(0.0) as usize;
         let negative = self.number(n, "Format.NegativePattern").unwrap_or(0.0) as usize;
         let pattern = if locale { turkish(kind, digits, true) } else {
-            if percent != "%" { self.manual(&n.name, format!("yüzde simgesi '{percent}' çevrilmedi")); }
+            if percent != "%" { self.manual(&n.name, t!("yüzde simgesi '{percent}' çevrilmedi", "percent sign '{percent}' not converted")); }
             if (point.as_str(), group.as_str()) != (",", ".") { o.insert("numbers".into(), separators(&point, &group)); }
             build(kind, digits, true, positive, negative, &currency)
         };
         match pattern {
             Some(p) => { o.insert("format".into(), p.into()); }
-            None => self.manual(&n.name, "sayı biçimi çevrilmedi"),
+            None => self.manual(&n.name, t!("sayı biçimi çevrilmedi", "number format not converted")),
         }
     }
 }

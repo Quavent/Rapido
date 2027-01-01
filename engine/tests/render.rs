@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
-use quavent_engine::render;
+use quavent_engine::{set_language, Language, Output};
 use serde_json::{json, Value};
 
+fn render(r: &str, d: &str) -> Result<Output, String> { set_language(Language::Turkish); quavent_engine::render(r, d) }
 fn report(bands: Value) -> String {
     json!({"qrpt": "0.1", "name": "t", "pages": [{"name": "p", "size": [210, 297], "margins": [10, 10, 10, 10], "bands": bands}],
         "data": {"S": {"fields": {"Ad": {"type": "string", "source": "FirstName"}, "No": {"type": "integer"}, "T": {"type": "datetime"}, "R": {"type": "image"}}}}}).to_string()
@@ -176,4 +177,17 @@ fn visibility_and_conditions() {
     assert!(render(&report(data_band(t.clone())), &data).is_ok());
     t["conditions"] = json!([{"if": "S.No"}]);
     assert!(fail(&report(data_band(t)), &data).contains("T1: koşul S.No"));
+}
+
+/// İngilizce mesajlarda Türkçe harf veya sözcük kalmamalı.
+#[test]
+fn english_messages() {
+    let run = |t: &str, d: &str| { set_language(Language::English); quavent_engine::render(&report(data_band(text(t))), d) };
+    let one = r#"{"S":[{"FirstName":"A","No":1,"T":"x"}]}"#;
+    let mut all = vec![run("{S.No / 0}", one).unwrap().warnings.remove(0), run(&"long ".repeat(200), one).unwrap().warnings.remove(0)];
+    for t in ["{S.Ad * 2}", "{S.No > S.Ad}", "{foo(1)}", "{S.X}", "{S.T}", "{sum(S.No)}", "{S.No", "{1 +}", "{'a}", "{if(1)}", "{year(1)}", "{S.No ? 1}"] { all.push(run(t, one).err().unwrap_or_else(|| panic!("{t}"))); }
+    all.push(run("{S.Ad}", "{}").err().unwrap());
+    all.push(run("{S.Ad}", r#"{"S":[{}]}"#).err().unwrap());
+    assert_eq!(all[2], "T1: {S.Ad * 2}: a number was expected, got text");
+    for m in &all { assert!(m.is_ascii(), "{m}"); }
 }

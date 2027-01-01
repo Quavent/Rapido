@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
-use frx2qrpt::convert;
+use frx2qrpt::{convert, set_language, Language};
 use serde_json::Value;
 
 fn run(body: &str) -> (Value, Vec<String>) {
     let xml = format!(r#"<Report><Dictionary><TableDataSource Name="O"><Column Name="P" DataType="System.Decimal"/></TableDataSource><Total Name="T" Expression="[O.P]" Evaluator="D" PrintOn="S"/></Dictionary><ReportPage Name="P1">{body}</ReportPage></Report>"#);
+    set_language(Language::Turkish);
     let c = convert(xml.as_bytes(), "x").unwrap_or_else(|e| panic!("{e}"));
     (serde_json::from_str(&c.report).unwrap(), c.issues.into_iter().filter(|i| i.manual).map(|i| i.text).collect())
 }
@@ -43,4 +44,13 @@ fn expressions_and_conditions() {
     assert_eq!(a["fill"], "#FFFF00");
     assert_eq!(a["conditions"], serde_json::json!([{"if": "(O.P * 1.2) < 0", "color": "#FF0000"}, {"if": "(O.P * 1.2) > 9", "fill": "#00FF00", "hide": true}]));
     assert_eq!(doc["pages"][0]["bands"][1]["elements"][0]["text"], "{sum(O.P) / 2} {now()}");
+}
+
+#[test]
+fn english_messages() {
+    set_language(Language::English);
+    let c = convert(br#"<Report><ScriptText>x</ScriptText><Dictionary><MsSqlDataConnection Name="C"/></Dictionary><ReportPage Name="P"><DataBand Name="D" Width="5"><TextObject Name="A" Text="[X * 2]" Angle="90" Font="?" TextFill.Color="nope"/><MatrixObject Name="M"/></DataBand></ReportPage></Report>"#, "x").unwrap_or_else(|e| panic!("{e}"));
+    assert!(c.issues.len() > 7);
+    for i in &c.issues { assert!(i.text.is_ascii(), "{}", i.text); }
+    assert_eq!(convert(b"x", "x").err().unwrap(), "not a valid .frx file");
 }

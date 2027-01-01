@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Süslü parantez içindeki ifadeler: `Odeme.Ucret * 1.2`, `if(S.Not >= 50, 'Geçti', 'Kaldı')`.
+use crate::lang::t;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
@@ -32,13 +33,13 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
     while let Some(c) = rest.chars().next() {
         let used = if c.is_ascii_digit() {
             let len = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
-            out.push(Token::Number(Decimal::from_str(&rest[..len]).map_err(|_| format!("sayı okunamadı: {}", &rest[..len]))?));
+            out.push(Token::Number(Decimal::from_str(&rest[..len]).map_err(|_| t!("sayı okunamadı: {}", "number could not be read: {}", &rest[..len]))?));
             len
         } else if c == '\'' || c == '"' {
             // Tırnağın kendisi iki kez yazılır: 'Ali''nin'
             let (mut s, mut i) = (String::new(), 1);
             loop {
-                let end = rest[i..].find(c).ok_or("kapanmayan tırnak")? + i;
+                let end = rest[i..].find(c).ok_or_else(|| t!("kapanmayan tırnak", "unclosed quote"))? + i;
                 s.push_str(&rest[i..end]);
                 i = end + 1;
                 if !rest[i..].starts_with(c) { break; }
@@ -48,7 +49,7 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
             out.push(Token::Text(s));
             i
         } else if c == '[' {
-            let end = rest.find(']').ok_or("kapanmayan '['")?;
+            let end = rest.find(']').ok_or_else(|| t!("kapanmayan '['", "unclosed '['"))?;
             out.push(Token::Name(rest[1..end].trim().into()));
             end + 1
         } else if c.is_alphabetic() || c == '_' {
@@ -56,7 +57,7 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
             out.push(Token::Name(rest[..len].into()));
             len
         } else {
-            let sign = SIGNS.iter().find(|s| rest.starts_with(**s)).ok_or_else(|| format!("beklenmeyen karakter: {c}"))?;
+            let sign = SIGNS.iter().find(|s| rest.starts_with(**s)).ok_or_else(|| t!("beklenmeyen karakter: {c}", "unexpected character: {c}"))?;
             out.push(Token::Sign(sign));
             sign.len()
         };
@@ -70,7 +71,7 @@ struct Parser { tokens: Vec<Token>, at: usize, depth: usize }
 pub fn parse(text: &str) -> Result<Expr, String> {
     let mut p = Parser { tokens: tokens(text)?, at: 0, depth: 0 };
     let e = p.binary(0)?;
-    match p.tokens.get(p.at) { None => Ok(e), Some(t) => Err(format!("ifade anlaşılamadı, fazlalık: {}", show(t))) }
+    match p.tokens.get(p.at) { None => Ok(e), Some(t) => Err(t!("ifade anlaşılamadı, fazlalık: {}", "expression not understood, unexpected: {}", show(t))) }
 }
 
 fn show(t: &Token) -> String {
@@ -115,7 +116,7 @@ impl Parser {
         let mut count = 0;
         while let Some(op) = self.operator(level) {
             count += 1;
-            if count > 500 { return Err("ifade çok uzun".into()); }
+            if count > 500 { return Err(t!("ifade çok uzun", "the expression is too long")); }
             self.at += 1;
             left = Expr::Binary(op, Box::new(left), Box::new(self.binary(level + 1)?));
         }
@@ -124,7 +125,7 @@ impl Parser {
 
     fn unary(&mut self) -> Result<Expr, String> {
         self.depth += 1;
-        if self.depth > DEPTH { return Err("ifade çok iç içe".into()); }
+        if self.depth > DEPTH { return Err(t!("ifade çok iç içe", "the expression is nested too deeply")); }
         let word = matches!(self.tokens.get(self.at), Some(Token::Name(n)) if n.eq_ignore_ascii_case("not"));
         let e = if word || matches!(self.tokens.get(self.at), Some(Token::Sign("!"))) {
             self.at += 1;
@@ -138,19 +139,19 @@ impl Parser {
     fn primary(&mut self) -> Result<Expr, String> {
         if self.sign("(") {
             let e = self.binary(0)?;
-            return if self.sign(")") { Ok(e) } else { Err("kapanmayan '('".into()) };
+            return if self.sign(")") { Ok(e) } else { Err(t!("kapanmayan '('", "unclosed '('")) };
         }
-        let token = self.tokens.get(self.at).cloned().ok_or("ifade yarım kaldı")?;
+        let token = self.tokens.get(self.at).cloned().ok_or_else(|| t!("ifade yarım kaldı", "the expression is incomplete"))?;
         self.at += 1;
         Ok(match token {
             Token::Number(n) => Expr::Number(n),
             Token::Text(s) => Expr::Text(s),
-            Token::Sign(s) => return Err(format!("beklenmeyen işaret: {s}")),
+            Token::Sign(s) => return Err(t!("beklenmeyen işaret: {s}", "unexpected symbol: {s}")),
             Token::Name(n) => {
                 if self.sign("(") {
                     let mut args = vec![];
                     while !self.sign(")") {
-                        if !args.is_empty() && !self.sign(",") { return Err(format!("{n}: ',' veya ')' bekleniyordu")); }
+                        if !args.is_empty() && !self.sign(",") { return Err(t!("{n}: ',' veya ')' bekleniyordu", "{n}: ',' or ')' was expected")); }
                         args.push(self.binary(0)?);
                     }
                     return Ok(Expr::Call(n.to_lowercase(), args));

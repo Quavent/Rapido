@@ -12,7 +12,10 @@ assert.match(pdf.toString('latin1'), /\/Count 2/);
 assert.deepEqual(report.warnings, []);
 await report.savePdf('smoke.pdf');
 assert.ok((await stat('smoke.pdf')).size > 10000);
-await assert.rejects(new Report(await readFile(`${examples}/payments.qrpt`, 'utf8')).toPdf(), /Payment/);
+const empty = new Report(await readFile(`${examples}/payments.qrpt`, 'utf8'));
+await assert.rejects(empty.toPdf(), /no data was given for 'Payment'/);
+empty.language = 'tr';
+await assert.rejects(empty.toPdf(), /'Payment' için veri verilmedi/);
 
 // Tarih yerel saatiyle, resim ve büyük sayı olduğu gibi gider.
 const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
@@ -23,6 +26,6 @@ const own = new Report({ qrpt: '0.1', name: 'x', data: { S: { fields: { T: { typ
 await own.setData('S', [{ T: new Date(2026, 5, 7, 9, 30), B: 12345678901234567890n, I: png }]).toPdf();
 const { report: converted, issues } = await convertFrx('<Report><ReportPage Name="P"><DataBand Name="D"><MatrixObject Name="M"/></DataBand></ReportPage></Report>', 'test');
 assert.equal(converted.name, 'test');
-assert.ok(issues.some(i => i.manual && i.text.includes('MatrixObject')));
+assert.ok(issues.some(i => i.manual && i.text === 'M: MatrixObject is not supported'));
 await assert.rejects(addFont(new Uint8Array([1, 2, 3])));
 console.log('npm package works', process.version, process.platform, process.arch);

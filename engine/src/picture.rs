@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Resimleri PDF'e girecek hale getirir. JPEG yeniden sıkıştırılmadan aktarılır.
+use crate::lang::t;
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use std::collections::HashMap;
 
@@ -21,7 +22,7 @@ fn load(bytes: &[u8]) -> Result<Picture, String> {
     if let Some((width, height, n @ (1 | 3))) = jpeg_header(bytes) {
         return Ok(Picture { width, height, jpeg: true, gray: n == 1, data: bytes.to_vec(), mask: None });
     }
-    let img = image::load_from_memory(bytes).map_err(|e| format!("resim açılamadı: {e}"))?;
+    let img = image::load_from_memory(bytes).map_err(|e| t!("resim açılamadı: {e}", "the image could not be opened: {e}"))?;
     let rgba = img.to_rgba8();
     let alpha: Vec<u8> = rgba.pixels().map(|p| p.0[3]).collect();
     let mask = alpha.iter().any(|a| *a < 255).then(|| compress_to_vec_zlib(&alpha, 6));

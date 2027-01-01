@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Quavent rapor motoru: .qrpt + JSON veri -> PDF.
+use crate::lang::t;
 mod barcode;
 mod clock;
 mod data;
 mod expr;
 mod ffi;
 mod font;
+mod lang;
 mod layout;
 mod model;
 mod number;
@@ -13,6 +15,7 @@ mod pdf;
 mod picture;
 
 pub use font::add as add_font;
+pub use lang::{set_language, Language};
 
 pub struct Output { pub pdf: Vec<u8>, pub warnings: Vec<String> }
 
@@ -25,9 +28,9 @@ pub fn render(report: &str, data: &str) -> Result<Output, String> { render_at(re
 pub fn render_at(report: &str, data: &str, now: Option<&str>) -> Result<Output, String> {
     let now = now.map(data::parse_date).transpose()?;
     let json = report.trim_start_matches('\u{feff}');
-    let report: model::Report = serde_json::from_str(json).map_err(|e| format!("rapor dosyası okunamadı: {e}"))?;
-    if report.qrpt != "0.1" { return Err(format!("desteklenmeyen .qrpt sürümü: {}", report.qrpt)); }
-    let rows: data::Rows = serde_json::from_str(data.trim_start_matches('\u{feff}')).map_err(|e| format!("veri okunamadı: {e}"))?;
+    let report: model::Report = serde_json::from_str(json).map_err(|e| t!("rapor dosyası okunamadı: {e}", "the report could not be read: {e}"))?;
+    if report.qrpt != "0.1" { return Err(t!("desteklenmeyen .qrpt sürümü: {}", "unsupported .qrpt version: {}", report.qrpt)); }
+    let rows: data::Rows = serde_json::from_str(data.trim_start_matches('\u{feff}')).map_err(|e| t!("veri okunamadı: {e}", "the data could not be read: {e}"))?;
     let (mut fonts, mut pictures) = (font::Fonts::default(), picture::Pictures::default());
 
     // Toplam sayfa sayısı ancak ilk yerleşimden sonra bilinir.

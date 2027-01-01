@@ -20,11 +20,12 @@ assert pdf.startswith(b"%PDF-") and b"/Count 2" in pdf, pdf[:20]
 assert report.warnings == [], report.warnings
 with ThreadPoolExecutor(4) as pool:
     assert all(p.startswith(b"%PDF-") for p in pool.map(lambda _: Report.load(examples / "payments.qrpt").set_data("Payment", rows).to_pdf(), range(8)))
-try:
-    Report.load(examples / "payments.qrpt").to_pdf()
-    raise SystemExit("hata bekleniyordu")
-except RapidoError as e:
-    assert "Payment" in str(e)
+for language, expected in (("en", "no data was given for 'Payment'"), ("tr", "'Payment' için veri verilmedi")):
+    try:
+        Report.load(examples / "payments.qrpt", language).to_pdf()
+        raise SystemExit("hata bekleniyordu")
+    except RapidoError as e:
+        assert expected in str(e), ascii(str(e))
 
 
 @dataclasses.dataclass

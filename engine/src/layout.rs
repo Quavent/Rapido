@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Bantları sayfalara yerleştirir. Ölçüler mm, başlangıç sayfanın sol üstü.
+use crate::lang::t;
 use crate::{barcode::{self, Symbol}, data::{Data, Scope}, font::Fonts, model::*, picture::{Picture, Pictures}};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{collections::HashMap, ops::Range};
@@ -46,8 +47,8 @@ impl<'a> Layout<'a> {
     fn page(&mut self, page: &'a Page) -> Result<(), String> {
         for b in &page.bands {
             if b.kind != BandKind::Data { continue; }
-            if b.columns == 0 { return Err(format!("{}: sütun sayısı en az 1 olmalı", b.name)); }
-            if b.source.is_none() && !b.groups.is_empty() { return Err(format!("{}: gruplama için veri kaynağı gerekli", b.name)); }
+            if b.columns == 0 { return Err(t!("{}: sütun sayısı en az 1 olmalı", "{}: at least 1 column is needed", b.name)); }
+            if b.source.is_none() && !b.groups.is_empty() { return Err(t!("{}: gruplama için veri kaynağı gerekli", "{}: grouping needs a data source", b.name)); }
             self.data.sort(b)?;
             if let Some(s) = &b.source { self.data.current.insert(s.clone(), 0); }
         }
@@ -139,7 +140,7 @@ impl<'a> Layout<'a> {
         if y + height <= bottom + EPS { return Ok(y); }
         self.finish(page, width)?;
         let y = self.start(page, width, false)?;
-        if y + height > bottom + EPS { self.warn(format!("{name}: bant bir sayfaya sığmıyor, taşan kısım kesilebilir")); }
+        if y + height > bottom + EPS { self.warn(t!("{name}: bant bir sayfaya sığmıyor, taşan kısım kesilebilir", "{name}: the band does not fit on a page and may be cut off")); }
         Ok(y)
     }
 
@@ -250,7 +251,7 @@ impl<'a> Layout<'a> {
         let text = self.data.fill(&t.text, t.format.as_deref(), t.numbers.as_ref().unwrap_or(&self.report.numbers))?;
         let id = self.fonts.get(font, &mut self.warnings)?;
         let missing = self.fonts.list[id].learn(&text);
-        if !missing.is_empty() { self.warn(format!("{}: '{}' yazı tipinde bulunmayan karakter: {}", t.name, font.family, missing.iter().collect::<String>())); }
+        if !missing.is_empty() { self.warn(t!("{}: '{}' yazı tipinde bulunmayan karakter: {}", "{}: characters missing from font '{}': {}", t.name, font.family, missing.iter().collect::<String>())); }
         let loaded = &self.fonts.list[id];
         let em = font.size / PT; // 1 em, mm
         let (left, right) = (left + defaults.inset * em, right + defaults.inset * em);
@@ -295,7 +296,7 @@ impl<'a> Layout<'a> {
             }
         }
         if let Some(b) = &t.border { border(b, *rect, ops)?; }
-        if lost { self.warn(format!("{}: metin kutuya sığmadı, taşan kısmı kesildi", t.name)); }
+        if lost { self.warn(t!("{}: metin kutuya sığmadı, taşan kısmı kesildi", "{}: the text did not fit its box and was cut off", t.name)); }
         Ok(())
     }
 
@@ -307,7 +308,7 @@ impl<'a> Layout<'a> {
             let font = b.font.as_ref().unwrap_or(&self.report.defaults.text.font);
             let id = self.fonts.get(font, &mut self.warnings)?;
             let missing = self.fonts.list[id].learn(&label);
-            if !missing.is_empty() && b.show_text { self.warn(format!("{}: '{}' yazı tipinde bulunmayan karakter: {}", b.name, font.family, missing.iter().collect::<String>())); }
+            if !missing.is_empty() && b.show_text { self.warn(t!("{}: '{}' yazı tipinde bulunmayan karakter: {}", "{}: characters missing from font '{}': {}", b.name, font.family, missing.iter().collect::<String>())); }
             let loaded = &self.fonts.list[id];
             let em = font.size / PT;
             let text_height = if b.show_text { loaded.line * em } else { 0.0 };
@@ -325,7 +326,7 @@ impl<'a> Layout<'a> {
                     let side = m * n as f64;
                     (center, text_y) = (x + side / 2.0, y + side);
                     rect[3] = h.max(side + text_height);
-                    if m <= 0.0 { return Err("kutu barkod için çok küçük".into()); }
+                    if m <= 0.0 { return Err(t!("kutu barkod için çok küçük", "the box is too small for the barcode")); }
                 }
                 Symbol::Linear(bars) => {
                     let ean13 = b.kind == BarcodeKind::Ean13 && b.show_text;
@@ -333,7 +334,7 @@ impl<'a> Layout<'a> {
                     let offset = if ean13 { 8 } else { 0 }; // ilk rakam çizgilerin soluna yazılır
                     let m = b.module.unwrap_or(w / (offset + bars.len()) as f64);
                     let (left, height) = (x + offset as f64 * m, h - text_height);
-                    if height <= 0.0 { return Err("kutu barkod için çok küçük".into()); }
+                    if height <= 0.0 { return Err(t!("kutu barkod için çok küçük", "the box is too small for the barcode")); }
                     let middle = bars.len() / 2;
                     for (start, len) in runs(&bars) {
                         let guard = guarded && (start < 3 || start + 3 >= bars.len() || start.abs_diff(middle) <= 2);
@@ -363,13 +364,13 @@ impl<'a> Layout<'a> {
         let encoded = match (&p.field, &p.asset) {
             (Some(f), _) => {
                 let (v, _) = self.data.value(f)?;
-                if v.is_null() { "" } else { v.as_str().ok_or_else(|| format!("{f}: resim base64 metni olmalı"))? }
+                if v.is_null() { "" } else { v.as_str().ok_or_else(|| t!("{f}: resim base64 metni olmalı", "{f}: an image must be base64 text"))? }
             }
-            (None, Some(a)) => &self.report.assets.get(a).ok_or_else(|| format!("'{a}' resmi dosyada yok"))?.data,
+            (None, Some(a)) => &self.report.assets.get(a).ok_or_else(|| t!("'{a}' resmi dosyada yok", "image '{a}' is not in the file"))?.data,
             (None, None) => "",
         };
         if !encoded.is_empty() {
-            let bytes = STANDARD.decode(encoded).map_err(|_| "resim verisi geçerli base64 değil")?;
+            let bytes = STANDARD.decode(encoded).map_err(|_| t!("resim verisi geçerli base64 değil", "the image data is not valid base64"))?;
             let id = self.pictures.add(bytes)?;
             let Picture { width, height, .. } = self.pictures.list[id];
             let (iw, ih) = (width as f64 * PX, height as f64 * PX);
@@ -383,8 +384,8 @@ impl<'a> Layout<'a> {
                 Fit::None | Fit::Center => (iw, ih),
             };
             let align = p.align.as_deref().unwrap_or(if matches!(p.fit, Fit::Contain | Fit::Center) { "center-center" } else { "top-left" });
-            let (v, hz) = align.split_once('-').ok_or_else(|| format!("geçersiz hizalama: {align}"))?;
-            let part = |s: &str| match s { "top" | "left" => Ok(0.0), "center" => Ok(0.5), "bottom" | "right" => Ok(1.0), _ => Err(format!("geçersiz hizalama: {align}")) };
+            let (v, hz) = align.split_once('-').ok_or_else(|| t!("geçersiz hizalama: {align}", "invalid alignment: {align}"))?;
+            let part = |s: &str| match s { "top" | "left" => Ok(0.0), "center" => Ok(0.5), "bottom" | "right" => Ok(1.0), _ => Err(t!("geçersiz hizalama: {align}", "invalid alignment: {align}")) };
             let at = [rect[0] + (rect[2] - w) * part(hz)?, rect[1] + (rect[3] - h) * part(v)?, w, h];
             if p.fit == Fit::Auto { rect[3] = rect[3].max(at[1] + h - rect[1]); }
             let over = matches!(p.fit, Fit::None | Fit::Center) && (w > rect[2] || h > rect[3]);
@@ -410,7 +411,7 @@ fn border(b: &Border, [x, y, w, h]: Box4, ops: &mut Vec<Op>) -> Result<(), Strin
 }
 
 fn color(s: &str) -> Result<Rgb, String> {
-    let bad = || format!("geçersiz renk: {s}");
+    let bad = || t!("geçersiz renk: {s}", "invalid color: {s}");
     let hex = s.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii()).ok_or_else(bad)?;
     let n = u32::from_str_radix(hex, 16).map_err(|_| bad())?;
     Ok([(n >> 16) as f32 / 255.0, (n >> 8 & 255) as f32 / 255.0, (n & 255) as f32 / 255.0])

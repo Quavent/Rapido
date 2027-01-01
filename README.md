@@ -86,7 +86,7 @@ Common expressions, highlights and conditional totals are converted. Scripts, ma
 | `spec/` | `.qrpt` format and JSON Schema |
 | `examples/` | Example reports and made-up data |
 
-The designer is available in English and Turkish. Engine and converter messages and code comments are still in Turkish. To add a language to the designer, add a dictionary to [`designer/web/i18n.js`](designer/web/i18n.js).
+The designer and all messages are available in English and Turkish. Set `RAPIDO_LANG=tr` for Turkish command line messages. Code comments are in Turkish. To add a language to the designer, add a dictionary to [`designer/web/i18n.js`](designer/web/i18n.js).
 
 ## Contributing
 

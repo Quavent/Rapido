@@ -17,12 +17,13 @@ async function start() {
     const bytes = await read(new URL('./quavent.wasm', import.meta.url));
     engine = (await WebAssembly.instantiate(bytes, {})).instance.exports;
     loaded = new Set();
-    for (const font of userFonts) call('q_font', font);
+    for (const font of userFonts) call('q_font', 'en', font);
   })().finally(() => { starting = null; });
   await starting;
 }
 
-function call(name, ...inputs) {
+/** language: 'en' or 'tr', for error and warning messages */
+function call(name, language, ...inputs) {
   const x = engine;
   try {
     const args = inputs.flatMap(bytes => {
@@ -30,7 +31,7 @@ function call(name, ...inputs) {
       new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
       return [ptr, bytes.length];
     });
-    const ptr = x[name](...args), head = new DataView(x.memory.buffer, ptr, 8);
+    const ptr = x[name](...args, language === 'tr' ? 1 : 0), head = new DataView(x.memory.buffer, ptr, 8);
     const json = head.getUint32(0, true), extra = head.getUint32(4, true);
     const result = JSON.parse(decoder.decode(new Uint8Array(x.memory.buffer, ptr + 8, json)));
     result.bytes = new Uint8Array(x.memory.buffer, ptr + 8 + json, extra).slice();
@@ -54,7 +55,7 @@ async function loadFonts(report) {
   const missing = [...names].filter(n => !loaded.has(n));
   const fonts = await Promise.all(missing.map(n => read(new URL(`./fonts/${n}.ttf`, import.meta.url))));
   await start();
-  missing.forEach((n, i) => { if (!loaded.has(n)) { call('q_font', fonts[i]); loaded.add(n); } });
+  missing.forEach((n, i) => { if (!loaded.has(n)) { call('q_font', 'en', fonts[i]); loaded.add(n); } });
 }
 
 const localTime = d => Number.isNaN(d.getTime()) ? null : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
@@ -76,6 +77,7 @@ function plain(key, value) {
 export class Report {
   #report; #data = {};
   warnings = [];
+  language = 'en';
 
   constructor(report) {
     this.#report = typeof report === 'string' ? JSON.parse(report.replace(/^\uFEFF/, '')) : structuredClone(report);
@@ -95,7 +97,7 @@ export class Report {
   async toPdf() {
     await start();
     await loadFonts(this.#report);
-    const { bytes, warnings } = call('q_render', encoder.encode(JSON.stringify(this.#report)), encoder.encode(JSON.stringify(this.#data, plain)), encoder.encode(localTime(new Date())));
+    const { bytes, warnings } = call('q_render', this.language, encoder.encode(JSON.stringify(this.#report)), encoder.encode(JSON.stringify(this.#data, plain)), encoder.encode(localTime(new Date())));
     this.warnings = warnings;
     return bytes;
   }
@@ -106,16 +108,16 @@ export class Report {
   }
 }
 
-export async function addFont(ttf) {
+export async function addFont(ttf, { language = 'en' } = {}) {
   const bytes = ttf instanceof Uint8Array ? ttf : new Uint8Array(ttf);
   await start();
-  call('q_font', bytes);
+  call('q_font', language, bytes);
   userFonts.push(bytes);
 }
 
-export async function convertFrx(frx, name = 'report') {
+export async function convertFrx(frx, name = 'report', { language = 'en' } = {}) {
   const bytes = typeof frx === 'string' ? encoder.encode(frx) : frx instanceof Uint8Array ? frx : new Uint8Array(frx);
   await start();
-  const { report, issues } = call('q_import', bytes, encoder.encode(name));
+  const { report, issues } = call('q_import', language, bytes, encoder.encode(name));
   return { report: JSON.parse(report), issues };
 }

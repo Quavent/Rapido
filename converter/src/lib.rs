@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 //! FastReport .NET `.frx` -> Quavent `.qrpt`. Tanınmayan her öğe ve özellik bildirilir; sessizce atlanmaz.
+use crate::lang::t;
 mod colors;
 mod expr;
 mod format;
+#[path = "../../engine/src/lang.rs"]
+mod lang;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use format::separators;
@@ -17,6 +20,8 @@ const BANDS: &[(&str, &str)] = &[
     ("ReportTitleBand", "reportTitle"), ("PageHeaderBand", "pageHeader"), ("ColumnHeaderBand", "columnHeader"),
     ("DataBand", "data"), ("ColumnFooterBand", "columnFooter"), ("ReportSummaryBand", "reportSummary"), ("PageFooterBand", "pageFooter"),
 ];
+
+pub use lang::{set_language, Language};
 
 pub struct Issue { pub manual: bool, pub text: String }
 pub struct Converted { pub report: String, pub issues: Vec<Issue>, pub objects: usize }
@@ -52,11 +57,11 @@ struct Converter<'a> {
 }
 
 pub fn convert(bytes: &[u8], name: &str) -> Result<Converted, String> {
-    if bytes.starts_with(&[0x1F, 0x8B]) { return Err("sıkıştırılmış .frx henüz desteklenmiyor".into()); }
-    let text = std::str::from_utf8(bytes).map_err(|_| "dosya UTF-8 değil")?.trim_start_matches('\u{feff}');
-    let xml = Document::parse(text).map_err(|_| "geçerli bir .frx dosyası değil")?;
+    if bytes.starts_with(&[0x1F, 0x8B]) { return Err(t!("sıkıştırılmış .frx henüz desteklenmiyor", "compressed .frx files are not supported yet")); }
+    let text = std::str::from_utf8(bytes).map_err(|_| t!("dosya UTF-8 değil", "the file is not UTF-8"))?.trim_start_matches('\u{feff}');
+    let xml = Document::parse(text).map_err(|_| t!("geçerli bir .frx dosyası değil", "not a valid .frx file"))?;
     let root = xml.root_element();
-    if root.tag_name().name() != "Report" { return Err("FastReport .NET rapor dosyası değil".into()); }
+    if root.tag_name().name() != "Report" { return Err(t!("FastReport .NET rapor dosyası değil", "not a FastReport .NET report file")); }
     let mut c = Converter {
         root, issues: vec![], assets: Map::new(), fields: HashSet::new(), totals: HashMap::new(), band: String::new(), objects: 0,
         font: Regex::new(r"^(.+?), ([\d.]+)pt(?:, style=(.+))?$").unwrap(),
@@ -108,7 +113,7 @@ impl<'a> Converter<'a> {
             match e.tag_name().name() {
                 "Dictionary" => {}
                 "ReportPage" => pages.push(self.page(e)),
-                "ScriptText" => self.manual("Script", "rapor kodu (C#/VB) çevrilmedi"),
+                "ScriptText" => self.manual("Script", t!("rapor kodu (C#/VB) çevrilmedi", "report script (C#/VB) not converted")),
                 _ => self.unsupported(e),
             }
         }
@@ -125,13 +130,13 @@ impl<'a> Converter<'a> {
     fn data(&mut self, e: Xml<'a, 'a>, data: &mut Map<String, Value>) {
         let mut n = Node::new(e);
         let tag = e.tag_name().name();
-        if tag != "TableDataSource" { return self.manual(&n.name, format!("{tag} desteklenmiyor; bağlantı bilgisi kopyalanmadı")); }
+        if tag != "TableDataSource" { return self.manual(&n.name, t!("{tag} desteklenmiyor; bağlantı bilgisi kopyalanmadı", "{tag} is not supported; connection details were not copied")); }
         let alias = n.take("Alias").unwrap_or_else(|| n.name.clone());
         n.ignore(&["Name", "ReferenceName", "DataType", "Enabled", "TableName"]);
         let mut columns = Map::new();
         for c in elements(e) {
             let mut f = Node::new(c);
-            if !c.has_tag_name("Column") { self.manual(&f.name, format!("{} desteklenmiyor", c.tag_name().name())); continue; }
+            if !c.has_tag_name("Column") { self.manual(&f.name, t!("{} desteklenmiyor", "{} is not supported", c.tag_name().name())); continue; }
             f.ignore(&["Name", "PropName"]);
             let name = f.take("Alias").unwrap_or_else(|| f.name.clone());
             let picture = f.take("BindableControl").as_deref() == Some("Picture");
@@ -142,7 +147,7 @@ impl<'a> Converter<'a> {
                 Some("System.DateTime") => "datetime",
                 Some("System.Byte[]") => if picture { "image" } else { "bytes" },
                 None | Some("System.String") => "string",
-                Some(t) => { self.manual(&f.name, format!("veri tipi '{t}' tanınmadı, string yazıldı")); "string" }
+                Some(t) => { self.manual(&f.name, t!("veri tipi '{t}' tanınmadı, string yazıldı", "unknown data type '{t}', saved as string")); "string" }
             };
             let mut field = json!({ "type": kind });
             if name != f.name { field["source"] = f.name.clone().into(); }
@@ -177,7 +182,7 @@ impl<'a> Converter<'a> {
                 _ => None,
             }
         });
-        if template.is_none() { self.manual(&n.name, format!("toplam çevrilmedi: {kind} {expression}")); }
+        if template.is_none() { self.manual(&n.name, t!("toplam çevrilmedi: {kind} {expression}", "total not converted: {kind} {expression}")); }
         self.totals.insert(n.name.clone(), Total { template, print_on: n.take("PrintOn") });
         self.finish(n);
     }
@@ -218,7 +223,7 @@ impl<'a> Converter<'a> {
             let name = header.attribute("Name").unwrap_or("GroupHeaderBand");
             let condition = header.attribute("Condition").unwrap_or("");
             match self.field_only(condition) {
-                None => self.manual(name, format!("grup koşulu çevrilmedi, grup atlandı: {condition}")),
+                None => self.manual(name, t!("grup koşulu çevrilmedi, grup atlandı: {condition}", "group condition not converted, group skipped: {condition}")),
                 Some(by) => {
                     let mut g = Map::new();
                     g.insert("by".into(), by.into());
@@ -232,7 +237,7 @@ impl<'a> Converter<'a> {
                 }
             }
             if let Some(inner) = child(header, "GroupHeaderBand") { header = inner; continue; }
-            let Some(data) = child(header, "DataBand") else { self.manual(name, "grubun veri bandı yok, grup atlandı"); return None };
+            let Some(data) = child(header, "DataBand") else { self.manual(name, t!("grubun veri bandı yok, grup atlandı", "the group has no data band, group skipped")); return None };
             return Some(self.band(data, "data", printable, (!groups.is_empty()).then_some(groups)));
         }
     }
@@ -250,12 +255,12 @@ impl<'a> Converter<'a> {
         let columns = self.number(&mut n, "Columns.Count").unwrap_or(1.0).max(1.0);
         if columns > 1.0 { band.insert("columns".into(), (columns as u32).into()); }
         let width = mm(self.number(&mut n, "Width").unwrap_or(printable * PX_PER_MM));
-        if (width - printable / columns).abs() > 0.05 { self.manual(&n.name, format!("bant genişliği {width} mm, sayfaya göre beklenenden farklı")); }
+        if (width - printable / columns).abs() > 0.05 { self.manual(&n.name, t!("bant genişliği {width} mm, sayfaya göre beklenenden farklı", "band width is {width} mm, which does not match the page")); }
         if kind == "groupHeader" { n.ignore(&["Condition", "SortOrder", "StartNewPage", "RepeatOnEveryPage", "KeepWithData"]); }
         if kind == "data" {
             match n.take("DataSource") {
                 Some(s) => { band.insert("source".into(), s.into()); }
-                None => self.info(&n.name, "veri kaynağı yok; bir kez basılacak"),
+                None => self.info(&n.name, &t!("veri kaynağı yok; bir kez basılacak", "no data source; it will print once")),
             }
         }
         self.visible(&mut n, &mut band);
@@ -286,7 +291,7 @@ impl<'a> Converter<'a> {
             let (expression, descending) = (n.take("Expression").unwrap_or_default(), n.flag("Descending"));
             match self.field_only(&expression) {
                 Some(by) => list.push(json!({ "by": by, "descending": descending })),
-                None => self.manual(name, format!("sıralama ifadesi çevrilmedi: {expression}")),
+                None => self.manual(name, t!("sıralama ifadesi çevrilmedi: {expression}", "sort expression not converted: {expression}")),
             }
             self.finish(n);
         }
@@ -297,9 +302,9 @@ impl<'a> Converter<'a> {
         self.objects += 1;
         let mut n = Node::new(e);
         n.ignore(&["Name"]);
-        for c in elements(e).filter(|c| !(kind == "text" && c.has_tag_name("Highlight"))) { self.manual(&n.name, format!("iç öğe {} çevrilmedi", c.tag_name().name())); }
+        for c in elements(e).filter(|c| !(kind == "text" && c.has_tag_name("Highlight"))) { self.manual(&n.name, t!("iç öğe {} çevrilmedi", "inner element {} not converted", c.tag_name().name())); }
         let rect = ["Left", "Top", "Width", "Height"].map(|k| mm(self.number(&mut n, k).unwrap_or(0.0)));
-        if rect[0] < 0.0 || rect[1] < 0.0 { self.info(&n.name, "bandın dışına taşıyor (negatif konum); aynen korundu"); }
+        if rect[0] < 0.0 || rect[1] < 0.0 { self.info(&n.name, &t!("bandın dışına taşıyor (negatif konum); aynen korundu", "extends outside its band (negative position); kept as it is")); }
         let mut o = Map::new();
         o.insert("type".into(), kind.into());
         o.insert("name".into(), n.name.clone().into());
@@ -338,7 +343,7 @@ impl<'a> Converter<'a> {
         let (mut n, mut o) = self.start(e, "image");
         n.ignore(&["ImageFormat"]); // tür, verinin kendisinden belirlenir
         if let Some(column) = n.take("DataColumn") {
-            if !self.fields.contains(&column) { self.manual(&n.name, format!("alan bulunamadı: {column}")); }
+            if !self.fields.contains(&column) { self.manual(&n.name, t!("alan bulunamadı: {column}", "field not found: {column}")); }
             o.insert("field".into(), column.into());
         }
         if let Some(image) = n.take("Image") { if let Some(id) = self.asset(&image, &n.name) { o.insert("asset".into(), id.into()); } }
@@ -348,7 +353,7 @@ impl<'a> Converter<'a> {
             Some("AutoSize") => "auto",
             Some("Normal") => "none",
             Some("CenterImage") => "center",
-            Some(m) => { self.manual(&n.name, format!("SizeMode '{m}' tanınmadı")); "contain" }
+            Some(m) => { self.manual(&n.name, t!("SizeMode '{m}' tanınmadı", "unknown SizeMode '{m}'")); "contain" }
         };
         o.insert("fit".into(), fit.into());
         for (key, to) in [("MaxWidth", "maxWidth"), ("MaxHeight", "maxHeight")] {
@@ -369,7 +374,7 @@ impl<'a> Converter<'a> {
             Some("EAN8") => "ean8",
             None | Some("Code39") => "code39",
             Some("2/5 Interleaved") => "itf",
-            Some(other) => { self.manual(&n.name, format!("barkod türü desteklenmiyor: {other}")); "qr" }
+            Some(other) => { self.manual(&n.name, t!("barkod türü desteklenmiyor: {other}", "barcode type not supported: {other}")); "qr" }
         };
         o.insert("kind".into(), kind.into());
         let literal = n.take("Text").unwrap_or_else(|| "12345678".into());
@@ -397,7 +402,7 @@ impl<'a> Converter<'a> {
         o.insert("font".into(), font);
         if let Some(c) = n.take("Barcode.Color") { let c = self.color(&c, &n.name); o.insert("color".into(), c.into()); }
         for (key, usual) in [("AutoEncode", "true"), ("Encoding", "UTF8"), ("QuietZone", "true"), ("ShowMarker", "false"), ("Shape", "Rectangle"), ("UseThinModules", "false"), ("Angle", "0"), ("CalcCheckSum", "true")] {
-            if let Some(v) = n.take(&format!("Barcode.{key}")).filter(|v| v != usual) { self.manual(&n.name, format!("barkod ayarı çevrilmedi: {key}={v}")); }
+            if let Some(v) = n.take(&format!("Barcode.{key}")).filter(|v| v != usual) { self.manual(&n.name, t!("barkod ayarı çevrilmedi: {key}={v}", "barcode setting not converted: {key}={v}")); }
         }
         self.border(&mut n, &mut o, false);
         self.finish(n);
@@ -409,7 +414,7 @@ impl<'a> Converter<'a> {
         let shape = match n.take("Shape").as_deref() {
             None | Some("Rectangle") => "rectangle",
             Some("Ellipse") => "ellipse",
-            Some(s) => { self.manual(&n.name, format!("şekil '{s}' desteklenmiyor")); "rectangle" }
+            Some(s) => { self.manual(&n.name, t!("şekil '{s}' desteklenmiyor", "shape '{s}' is not supported")); "rectangle" }
         };
         o.insert("shape".into(), shape.into());
         self.border(&mut n, &mut o, true);
@@ -421,7 +426,7 @@ impl<'a> Converter<'a> {
         let (lines, color) = (n.take("Border.Lines").filter(|l| l != "None"), n.take("Border.Color"));
         let width = self.number(n, "Border.Width").unwrap_or(1.0);
         if !shape && lines.is_none() {
-            if color.is_some() { self.info(&n.name, "kenarlık rengi var ama çizgisi yok; görünmediği için atlandı"); }
+            if color.is_some() { self.info(&n.name, &t!("kenarlık rengi var ama çizgisi yok; görünmediği için atlandı", "border has a color but no lines; skipped because it is invisible")); }
             return;
         }
         let color = self.color(color.as_deref().unwrap_or("Black"), &n.name);
@@ -443,9 +448,9 @@ impl<'a> Converter<'a> {
             let (whole, inner) = (&text[start..end], &text[start + 1..end - 1]);
             let problem = if self.fields.contains(inner) { out.push_str(&format!("{{{inner}}}")); None }
                 else if let Some(x) = self.name(inner) { out.push_str(&format!("{{{x}}}")); None }
-                else if self.totals.contains_key(inner) { Some("toplam bu bantta çevrilemedi") }
+                else if self.totals.contains_key(inner) { Some(t!("toplam bu bantta çevrilemedi", "total cannot be converted in this band")) }
                 else if let Some(x) = self.expression(inner, None, name) { out.push_str(&format!("{{{x}}}")); None }
-                else { Some("ifade çevrilmedi") };
+                else { Some(t!("ifade çevrilmedi", "expression not converted")) };
             if let Some(p) = problem { out.push_str(&escape(whole)); self.manual(name, format!("{p}: {whole}")); }
         }
         out + &escape(&text[pos..])
@@ -464,7 +469,7 @@ impl<'a> Converter<'a> {
     fn expression(&mut self, text: &str, value: Option<&str>, name: &str) -> Option<String> {
         let out = expr::translate(text, value, &|n| self.name(n))?;
         let outside: String = out.split('\'').step_by(2).collect(); // tırnak içleri hariç
-        if outside.contains('/') { self.info(name, "bölme var; C# tam sayı bölümünün küsuratını atar, Rapido atmaz"); }
+        if outside.contains('/') { self.info(name, &t!("bölme var; C# tam sayı bölümünün küsuratını atar, Rapido atmaz", "contains a division; C# drops the fraction of integer division, Rapido keeps it")); }
         Some(out)
     }
 
@@ -474,7 +479,7 @@ impl<'a> Converter<'a> {
         if let Some(e) = n.take("VisibleExpression").filter(|e| !e.is_empty()) {
             match self.expression(&e, None, &n.name) {
                 Some(x) => { o.insert("visible".into(), x.into()); }
-                None => self.manual(&n.name, format!("görünme koşulu çevrilmedi: {e}")),
+                None => self.manual(&n.name, t!("görünme koşulu çevrilmedi: {e}", "visibility condition not converted: {e}")),
             }
         }
     }
@@ -492,7 +497,7 @@ impl<'a> Converter<'a> {
             let mut n = Node::new(c);
             n.name = name.into();
             let source = n.take("Expression").unwrap_or_default();
-            let Some(test) = self.expression(&source, value.as_deref(), name) else { self.manual(name, format!("koşullu biçim çevrilmedi: {source}")); continue };
+            let Some(test) = self.expression(&source, value.as_deref(), name) else { self.manual(name, t!("koşullu biçim çevrilmedi: {source}", "conditional format not converted: {source}")); continue };
             let mut o = Map::new();
             o.insert("if".into(), test.into());
             let color = n.take("TextFill.Color").unwrap_or_else(|| "Red".into());
@@ -509,12 +514,12 @@ impl<'a> Converter<'a> {
 
     fn asset(&mut self, encoded: &str, name: &str) -> Option<String> {
         let clean: String = encoded.split_whitespace().collect();
-        let Ok(bytes) = STANDARD.decode(&clean) else { self.manual(name, "resim verisi okunamadı"); return None };
+        let Ok(bytes) = STANDARD.decode(&clean) else { self.manual(name, t!("resim verisi okunamadı", "image data could not be read")); return None };
         let id = format!("img-{}", Sha256::digest(&bytes).iter().take(6).map(|b| format!("{b:02x}")).collect::<String>());
         if !self.assets.contains_key(&id) {
             let kind = if bytes.starts_with(&[0xFF, 0xD8]) { "image/jpeg" } else if bytes.starts_with(b"\x89PNG") { "image/png" }
                 else if bytes.starts_with(b"GIF") { "image/gif" } else if bytes.starts_with(b"BM") { "image/bmp" }
-                else { self.manual(name, "resim türü tanınmadı"); "application/octet-stream" };
+                else { self.manual(name, t!("resim türü tanınmadı", "unknown image type")); "application/octet-stream" };
             self.assets.insert(id.clone(), json!({ "type": kind, "data": clean }));
         }
         Some(id)
@@ -523,7 +528,7 @@ impl<'a> Converter<'a> {
     fn font(&mut self, value: &str, name: &str) -> Value {
         let regex = self.font.clone();
         let parsed = regex.captures(value).and_then(|m| Some((m.get(1)?.as_str(), m.get(2)?.as_str().parse::<f64>().ok()?, m.get(3).map_or("", |s| s.as_str()))));
-        let Some((family, size, styles)) = parsed else { self.manual(name, format!("yazı tipi okunamadı: {value}")); return json!({ "family": "Arial", "size": 10.0 }) };
+        let Some((family, size, styles)) = parsed else { self.manual(name, t!("yazı tipi okunamadı: {value}", "font could not be read: {value}")); return json!({ "family": "Arial", "size": 10.0 }) };
         let mut font = json!({ "family": family, "size": size });
         for s in styles.split(", ").filter(|s| !s.is_empty()) { font[s.to_lowercase()] = true.into(); }
         font
@@ -536,27 +541,27 @@ impl<'a> Converter<'a> {
             Some([a, r, g, b]) => (*a, u32::from_be_bytes([0, *r, *g, *b])),
             _ => match colors::named(value) {
                 Some(c) => (255, c),
-                None => { self.manual(name, format!("renk tanınmadı: {value}")); (255, 0) }
+                None => { self.manual(name, t!("renk tanınmadı: {value}", "unknown color: {value}")); (255, 0) }
             },
         };
-        if alpha < 255 { self.manual(name, format!("saydam renk desteklenmiyor, opak yazıldı: {value}")); }
+        if alpha < 255 { self.manual(name, t!("saydam renk desteklenmiyor, opak yazıldı: {value}", "transparent colors are not supported, saved as opaque: {value}")); }
         format!("#{rgb:06X}")
     }
 
     fn number(&mut self, n: &mut Node, key: &str) -> Option<f64> {
         let v = n.take(key)?;
         let parsed = v.parse::<f64>().ok().filter(|v| v.is_finite());
-        if parsed.is_none() { self.manual(&n.name, format!("sayı okunamadı: {key}={v}")); }
+        if parsed.is_none() { self.manual(&n.name, t!("sayı okunamadı: {key}={v}", "number could not be read: {key}={v}")); }
         parsed
     }
 
     fn finish(&mut self, n: Node) {
         for (k, v) in &n.left {
             let short: String = v.chars().take(60).collect();
-            self.manual(&n.name, format!("özellik çevrilmedi: {k}={short}{}", if short.len() < v.len() { "…" } else { "" }));
+            self.manual(&n.name, t!("özellik çevrilmedi: {k}={short}{}", "property not converted: {k}={short}{}", if short.len() < v.len() { "…" } else { "" }));
         }
     }
-    fn unsupported(&mut self, e: Xml) { self.manual(e.attribute("Name").unwrap_or(e.tag_name().name()), format!("{} desteklenmiyor", e.tag_name().name())); }
+    fn unsupported(&mut self, e: Xml) { self.manual(e.attribute("Name").unwrap_or(e.tag_name().name()), t!("{} desteklenmiyor", "{} is not supported", e.tag_name().name())); }
     fn manual(&mut self, name: &str, text: impl AsRef<str>) { self.issues.push(Issue { manual: true, text: format!("{name}: {}", text.as_ref()) }); }
     fn info(&mut self, name: &str, text: &str) {
         let text = format!("{name}: {text}");

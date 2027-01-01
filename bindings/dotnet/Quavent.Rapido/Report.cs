@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -8,6 +9,15 @@ namespace Quavent.Rapido;
 
 /// <summary>The report could not be created; the message says why.</summary>
 public sealed class RapidoException(string message) : Exception(message);
+
+/// <summary>Language of error messages and warnings.</summary>
+public enum MessageLanguage
+{
+    /// <summary>English</summary>
+    English = 0,
+    /// <summary>Türkçe</summary>
+    Turkish = 1,
+}
 
 /// <summary>A .qrpt report. Give it data, get a PDF.</summary>
 /// <example><code>
@@ -32,6 +42,11 @@ public sealed partial class Report
     /// <summary>Notes from the last PDF, such as text that did not fit or a missing font.</summary>
     public IReadOnlyList<string> Warnings { get; private set; } = [];
 
+    /// <summary>Language of error messages and warnings. Turkish if the current UI culture is Turkish, otherwise English.</summary>
+    public MessageLanguage Language { get; set; } = CurrentLanguage;
+
+    static MessageLanguage CurrentLanguage => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "tr" ? MessageLanguage.Turkish : MessageLanguage.English;
+
     /// <summary>Sets the rows of a data source.</summary>
     /// <param name="name">The data source name in the report, for example "Student".</param>
     /// <param name="rows">Any list of objects; property names match the field names in the report.</param>
@@ -50,7 +65,7 @@ public sealed partial class Report
     {
         _ = Fonts.Value;
         var json = JsonSerializer.SerializeToUtf8Bytes(data);
-        var code = quavent_render_pdf(report, (nuint)report.Length, json, (nuint)json.Length, out var pdf, out var message);
+        var code = quavent_render_pdf(report, (nuint)report.Length, json, (nuint)json.Length, (int)Language, out var pdf, out var message);
         if (code == 2) throw new RapidoException("The report is empty.");
         try
         {
@@ -66,7 +81,7 @@ public sealed partial class Report
     public static void AddFont(byte[] ttf)
     {
         ArgumentNullException.ThrowIfNull(ttf);
-        var code = quavent_add_font(ttf, (nuint)ttf.Length, out var message);
+        var code = quavent_add_font(ttf, (nuint)ttf.Length, (int)CurrentLanguage, out var message);
         if (code == 2) throw new RapidoException("The font is empty.");
         try { if (code != 0) throw new RapidoException(Encoding.UTF8.GetString(message.Bytes)); }
         finally { quavent_free(message); }
@@ -95,10 +110,10 @@ public sealed partial class Report
     }
 
     [LibraryImport("quavent_engine")]
-    private static partial int quavent_render_pdf(byte[] report, nuint reportLength, byte[] data, nuint dataLength, out Buffer pdf, out Buffer message);
+    private static partial int quavent_render_pdf(byte[] report, nuint reportLength, byte[] data, nuint dataLength, int language, out Buffer pdf, out Buffer message);
 
     [LibraryImport("quavent_engine")]
-    private static partial int quavent_add_font(byte[] font, nuint fontLength, out Buffer message);
+    private static partial int quavent_add_font(byte[] font, nuint fontLength, int language, out Buffer message);
 
     [LibraryImport("quavent_engine")]
     private static partial void quavent_free(Buffer buffer);

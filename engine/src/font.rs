@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Yazı tipi bulma, ölçme ve satırlara bölme.
+use crate::lang::t;
 use crate::model::Font;
 use fontdb::{Database, Family, Query, Style, Weight};
 use std::{collections::{BTreeMap, HashMap}, sync::{OnceLock, RwLock}};
@@ -40,7 +41,7 @@ pub fn add(data: Vec<u8>) -> Result<(), String> {
     let mut db = database().write().unwrap_or_else(|e| e.into_inner());
     let before = db.len();
     db.load_font_data(data);
-    if db.len() == before { return Err("yazı tipi dosyası okunamadı".into()); }
+    if db.len() == before { return Err(t!("yazı tipi dosyası okunamadı", "the font file could not be read")); }
     Ok(())
 }
 
@@ -66,15 +67,15 @@ impl Fonts {
             Some(id) => id,
             None => {
                 let other = ["Arial", "Arimo", "Liberation Sans", "DejaVu Sans"].into_iter().find_map(|n| find(n).map(|id| (n, id)));
-                let (n, id) = other.ok_or_else(|| format!("'{}' yazı tipi ve yedekleri bu bilgisayarda yok", font.family))?;
-                warnings.push(format!("'{}' yazı tipi bulunamadı, yerine '{n}' kullanıldı", font.family));
+                let (n, id) = other.ok_or_else(|| t!("'{}' yazı tipi ve yedekleri bu bilgisayarda yok", "font '{}' and its substitutes are not installed", font.family))?;
+                warnings.push(t!("'{}' yazı tipi bulunamadı, yerine '{n}' kullanıldı", "font '{}' was not found, used '{n}' instead", font.family));
                 id
             }
         };
         let name = db.face(id).unwrap().post_script_name.clone();
-        let (data, index) = db.with_face_data(id, |d, i| (d.to_vec(), i)).ok_or("yazı tipi dosyası okunamadı")?;
+        let (data, index) = db.with_face_data(id, |d, i| (d.to_vec(), i)).ok_or_else(|| t!("yazı tipi dosyası okunamadı", "the font file could not be read"))?;
         let face = ttf_parser::Face::parse(&data, index).map_err(|e| format!("{name}: {e}"))?;
-        if face.tables().glyf.is_none() { return Err(format!("{name}: yalnızca TrueType yazı tipleri destekleniyor")); }
+        if face.tables().glyf.is_none() { return Err(t!("{name}: yalnızca TrueType yazı tipleri destekleniyor", "{name}: only TrueType fonts are supported")); }
         let units = face.units_per_em() as f64;
         let (ascent, descent) = (face.ascender() as f64 / units, face.descender() as f64 / units);
         let line = ascent - descent + face.line_gap() as f64 / units;

@@ -15,7 +15,8 @@ var pdf = Encoding.Latin1.GetString(report.ToPdf());
 Check(pdf.StartsWith("%PDF-") && pdf.Contains("/Count 2"), "PDF");
 Check(report.Warnings.Count == 0, string.Join("; ", report.Warnings));
 Parallel.For(0, 8, _ => Check(Report.Load(path).SetData("Payment", rows).ToPdf().Length > 10000, "paralel"));
-Check(Fails(() => Report.Load(path).ToPdf()).Contains("Payment"), "veri yok hatası");
+foreach (var (language, expected) in new[] { (MessageLanguage.English, "no data was given for 'Payment'"), (MessageLanguage.Turkish, "'Payment' için veri verilmedi") })
+    Check(Fails(() => { var empty = Report.Load(path); empty.Language = language; empty.ToPdf(); }) == expected, expected);
 Fails(() => Report.AddFont([1, 2, 3]));
 
 const string check = "{if(text(S.T, 'dd.MM.yyyy HH:mm') = '07.06.2026 09:30' and S.B = 12.50 and year(now()) > 2000, 'ok', number('wrong'))}";

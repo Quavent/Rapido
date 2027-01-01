@@ -34,9 +34,9 @@ _library = None
 
 def _load(library: ctypes.CDLL) -> None:
     size, out = ctypes.c_size_t, ctypes.POINTER(_Buffer)
-    library.quavent_render_pdf.argtypes = [ctypes.c_char_p, size, ctypes.c_char_p, size, out, out]
+    library.quavent_render_pdf.argtypes = [ctypes.c_char_p, size, ctypes.c_char_p, size, ctypes.c_int32, out, out]
     library.quavent_render_pdf.restype = ctypes.c_int32
-    library.quavent_add_font.argtypes = [ctypes.c_char_p, size, out]
+    library.quavent_add_font.argtypes = [ctypes.c_char_p, size, ctypes.c_int32, out]
     library.quavent_add_font.restype = ctypes.c_int32
     library.quavent_free.argtypes = [_Buffer]
     library.quavent_free.restype = None
@@ -62,9 +62,13 @@ def _take(library: ctypes.CDLL, buffer: _Buffer) -> bytes:
         library.quavent_free(buffer)
 
 
-def _add_font(library: ctypes.CDLL, ttf: bytes) -> None:
+def _code(language: str) -> int:
+    return 1 if language == "tr" else 0
+
+
+def _add_font(library: ctypes.CDLL, ttf: bytes, language: str = "en") -> None:
     message = _Buffer()
-    code = library.quavent_add_font(ttf, len(ttf), ctypes.byref(message))
+    code = library.quavent_add_font(ttf, len(ttf), _code(language), ctypes.byref(message))
     if code == 2:
         raise RapidoError("The font is empty.")
     text = _take(library, message).decode("utf-8")
@@ -72,9 +76,9 @@ def _add_font(library: ctypes.CDLL, ttf: bytes) -> None:
         raise RapidoError(text)
 
 
-def add_font(ttf: bytes) -> None:
+def add_font(ttf: bytes, language: str = "en") -> None:
     """Make a TrueType font available to all reports. Installed fonts are found automatically."""
-    _add_font(_engine(), bytes(ttf))
+    _add_font(_engine(), bytes(ttf), language)
 
 
 def _plain(value: Any) -> Any:
@@ -101,18 +105,20 @@ class Report:
     >>> report.save_pdf("students.pdf")
     """
 
-    def __init__(self, report: Union[str, bytes, dict]) -> None:
+    def __init__(self, report: Union[str, bytes, dict], language: str = "en") -> None:
         if isinstance(report, dict):
             report = json.dumps(report, ensure_ascii=False)
         self._report = report.encode("utf-8") if isinstance(report, str) else bytes(report)
         self._data: dict = {}
+        #: Language of error messages and warnings: "en" or "tr".
+        self.language = language
         #: Notes from the last PDF, such as text that did not fit or a missing font.
         self.warnings: List[str] = []
 
     @classmethod
-    def load(cls, path: Union[str, "os.PathLike[str]"]) -> "Report":
+    def load(cls, path: Union[str, "os.PathLike[str]"], language: str = "en") -> "Report":
         """Open a .qrpt file."""
-        return cls(Path(path).read_bytes())
+        return cls(Path(path).read_bytes(), language)
 
     def set_data(self, name: str, rows: Iterable[Any]) -> "Report":
         """Set the rows of a data source: dicts, dataclasses or plain objects."""
@@ -124,7 +130,7 @@ class Report:
         library = _engine()
         data = json.dumps(self._data, default=_plain, ensure_ascii=False, allow_nan=False).encode("utf-8")
         pdf, message = _Buffer(), _Buffer()
-        code = library.quavent_render_pdf(self._report, len(self._report), data, len(data), ctypes.byref(pdf), ctypes.byref(message))
+        code = library.quavent_render_pdf(self._report, len(self._report), data, len(data), _code(self.language), ctypes.byref(pdf), ctypes.byref(message))
         if code == 2:
             raise RapidoError("The report is empty.")
         result, text = _take(library, pdf), _take(library, message).decode("utf-8")
