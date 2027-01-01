@@ -50,6 +50,10 @@ cargo run --release -- ../examples/payments.qrpt ../examples/payments.json repor
 
 ## Create a PDF from C# / .NET
 
+```sh
+dotnet add package Quavent.Rapido
+```
+
 ```csharp
 using Quavent.Rapido;
 
@@ -58,9 +62,23 @@ report.SetData("Student", students);   // any list of objects
 report.SavePdf("students.pdf");
 ```
 
-The NuGet, npm and PyPI packages are ready but not published yet. Until then, build the engine with `cargo build --release` in `engine/`, copy `quavent_engine.dll` into `bindings/dotnet/Quavent.Rapido/native/` and reference the project. See the [example](bindings/dotnet/Ornek/Program.cs).
+Works with .NET 8 or later on Windows, Linux and macOS. More in the [package guide](bindings/dotnet/Quavent.Rapido/README.md).
 
-There are also bindings for [Node.js and the browser](bindings/node/README.md) and [Python](bindings/python/README.md). Other languages can use the [C header](engine/include/quavent.h).
+## Create a PDF from Node.js or the browser
+
+```sh
+npm install @quavent/rapido
+```
+
+```js
+import { Report } from '@quavent/rapido';
+
+const report = await Report.load('students.qrpt');
+report.setData('Student', students);
+await report.savePdf('students.pdf');
+```
+
+More in the [package guide](bindings/node/README.md). A [Python package](bindings/python/README.md) is ready and will be published soon. Other languages can use the [C header](engine/include/quavent.h).
 
 ## Convert FastReport .frx files
 

@@ -43,6 +43,10 @@ Denemek için `examples/odeme-listesi.qrpt` raporunu aç, `examples/odemeler.jso
 
 ## C# ile PDF üret
 
+```sh
+dotnet add package Quavent.Rapido
+```
+
 ```csharp
 using Quavent.Rapido;
 
@@ -51,7 +55,23 @@ rapor.SetData("Student", ogrenciler);
 rapor.SavePdf("liste.pdf");
 ```
 
-NuGet, npm ve PyPI paketleri hazır ama henüz yayınlanmadı. O zamana kadar `engine/` içinde `cargo build --release` çalıştır, `quavent_engine.dll` dosyasını `bindings/dotnet/Quavent.Rapido/native/` içine kopyala ve projeyi referans ver. [Örnek](bindings/dotnet/Ornek/Program.cs)
+Windows, Linux ve macOS'ta .NET 8 ve sonrasıyla çalışır. Ayrıntılar: [paket belgesi](bindings/dotnet/Quavent.Rapido/README.md).
+
+## Node.js veya tarayıcıda PDF üret
+
+```sh
+npm install @quavent/rapido
+```
+
+```js
+import { Report } from '@quavent/rapido';
+
+const rapor = await Report.load('OgrenciListesi.qrpt');
+rapor.setData('Student', ogrenciler);
+await rapor.savePdf('liste.pdf');
+```
+
+Ayrıntılar: [paket belgesi](bindings/node/README.md). [Python paketi](bindings/python/README.md) hazır, yakında yayınlanacak.
 
 ## Katkı
 
