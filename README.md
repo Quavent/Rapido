@@ -22,9 +22,9 @@ Design banded reports by drag and drop, bind them to JSON data and get vector PD
 - **Number and date formats**: `#,##0.00`, currency, percent, `dd.MM.yyyy`
 - **FastReport .NET import**: converts `.frx` to `.qrpt` and lists everything it could not convert
 - **Open file format**: `.qrpt` is plain JSON with a [JSON Schema](spec/qrpt.schema.json), no embedded code and no connection strings
-- **Use it from code**: Rust library, command line, C ABI and a .NET (C#) binding
+- **Use it from code**: Rust library, command line, C ABI, and .NET, Node.js and Python bindings
 
-Not there yet: tables/matrix, charts, Excel/Word export, and Python, Java and JavaScript packages.
+Not there yet: tables/matrix, charts, Excel/Word export, and a Java package.
 
 ## Try the designer
 
@@ -51,14 +51,16 @@ cargo run --release -- ../examples/payments.qrpt ../examples/payments.json repor
 ## Create a PDF from C# / .NET
 
 ```csharp
-using Quavent;
+using Quavent.Rapido;
 
 var report = Report.Load("students.qrpt");
 report.SetData("Student", students);   // any list of objects
 report.SavePdf("students.pdf");
 ```
 
-The package is not on NuGet yet. Build the engine with `cargo build --release` in `engine/`, copy `quavent_engine.dll` into `bindings/dotnet/Quavent/native/` and reference the project. See the [example](bindings/dotnet/Ornek/Program.cs). Other languages can use the [C header](engine/include/quavent.h).
+The NuGet, npm and PyPI packages are ready but not published yet. Until then, build the engine with `cargo build --release` in `engine/`, copy `quavent_engine.dll` into `bindings/dotnet/Quavent.Rapido/native/` and reference the project. See the [example](bindings/dotnet/Ornek/Program.cs).
+
+There are also bindings for [Node.js and the browser](bindings/node/README.md) and [Python](bindings/python/README.md). Other languages can use the [C header](engine/include/quavent.h).
 
 ## Convert FastReport .frx files
 
@@ -78,7 +80,7 @@ Common expressions, highlights and conditional totals are converted. Scripts, ma
 | `designer/` | Browser-based report designer |
 | `engine/` | Rust layout and PDF engine, CLI, C ABI |
 | `converter/` | FastReport `.frx` converter |
-| `bindings/dotnet/` | C# binding and example |
+| `bindings/` | .NET, Node.js/browser and Python packages |
 | `site/` | Project website, built into `dist/site/` |
 | `deploy/` | Automatic deployment of the website |
 | `spec/` | `.qrpt` format and JSON Schema |

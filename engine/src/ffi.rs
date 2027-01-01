@@ -34,8 +34,22 @@ pub unsafe extern "C" fn quavent_render_pdf(
     code
 }
 
+/// Bir TTF dosyasını kullanıma açar. 0: başarılı, 1: hata (nedeni `message`), 2: boş işaretçi.
+///
 /// # Safety
-/// Yalnızca `quavent_render_pdf` çıktısı, bir kez verilmelidir.
+/// `font` belirtilen uzunlukta okunabilir, `message` yazılabilir olmalıdır.
+#[no_mangle]
+pub unsafe extern "C" fn quavent_add_font(font: *const u8, font_len: usize, message: *mut QuaventBuffer) -> i32 {
+    if font.is_null() || message.is_null() { return 2; }
+    let font = slice::from_raw_parts(font, font_len).to_vec();
+    let result = catch_unwind(|| crate::add_font(font)).unwrap_or_else(|_| Err("motorda beklenmeyen hata".into()));
+    let (code, text) = match result { Ok(()) => (0, String::new()), Err(e) => (1, e) };
+    ptr::write(message, QuaventBuffer::new(text.into_bytes()));
+    code
+}
+
+/// # Safety
+/// Yalnızca bu kütüphanenin çıktısı, bir kez verilmelidir.
 #[no_mangle]
 pub unsafe extern "C" fn quavent_free(buffer: QuaventBuffer) {
     if !buffer.data.is_null() { drop(Box::from_raw(ptr::slice_from_raw_parts_mut(buffer.data, buffer.len))); }

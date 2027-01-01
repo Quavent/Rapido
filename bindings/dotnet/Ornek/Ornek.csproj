@@ -5,5 +5,5 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Quavent/Quavent.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Quavent.Rapido/Quavent.Rapido.csproj" /></ItemGroup>
 </Project>

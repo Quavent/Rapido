@@ -14,6 +14,8 @@ typedef struct { uint8_t *data; size_t len; } quavent_buffer;
 int32_t quavent_render_pdf(const uint8_t *report, size_t report_len,
                            const uint8_t *data, size_t data_len,
                            quavent_buffer *pdf, quavent_buffer *message);
+/* Bir TTF dosyasını sonraki raporlara açar. Dönüş ve message yukarıdaki gibidir. */
+int32_t quavent_add_font(const uint8_t *font, size_t font_len, quavent_buffer *message);
 void quavent_free(quavent_buffer buffer);
 
 #ifdef __cplusplus

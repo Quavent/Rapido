@@ -43,6 +43,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: write
     concurrency:
       group: release
     steps:
@@ -57,11 +58,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump || 'patch' }}
+          PUBLISH_PACKAGES: ${{ vars.PUBLISH_PACKAGES }}
         run: |
           set -euo pipefail
           last=$(git tag -l 'v*' --sort=-v:refname | head -n 1)
           if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$last" ] &&
-             git diff --quiet "$last" HEAD -- engine converter designer site examples docs; then
+             git diff --quiet "$last" HEAD -- engine converter designer site examples docs bindings packaging; then
             echo "Nothing to release since $last." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -87,3 +89,5 @@ jobs:
           } > notes.md
           gh release create "$next" --target "$GITHUB_SHA" --title "Rapido $next" --notes-file notes.md out/*
           echo "Released $next" >> "$GITHUB_STEP_SUMMARY"
+          # Packages follow the release once the registries are set up (repository variable PUBLISH_PACKAGES=true).
+          if [ "$PUBLISH_PACKAGES" = true ]; then gh workflow run publish.yml --ref main -f tag="$next" -f publish=true; fi

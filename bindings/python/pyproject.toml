@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quavent-rapido"
+dynamic = ["version"]
+description = "Create PDF reports from Rapido .qrpt files and your own data."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MPL-2.0"
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.txt"]
+authors = [{ name = "Quavent" }]
+keywords = ["report", "reporting", "pdf", "report-generator", "barcode", "fastreport"]
+
+[project.urls]
+Homepage = "https://rapido.quavent.com"
+Source = "https://github.com/Quavent/Rapido"
+Issues = "https://github.com/Quavent/Rapido/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+quavent_rapido = ["fonts/*", "*quavent_engine.*", "py.typed"]

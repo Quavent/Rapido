@@ -3,7 +3,22 @@ target/
 bin/
 obj/
 /dist/
-/bindings/dotnet/Quavent/native/
+/bindings/dotnet/Quavent.Rapido/native/
+/bindings/dotnet/Quavent.Rapido/runtimes/
+/bindings/node/quavent.wasm
+/bindings/node/fonts/
+/bindings/python/src/quavent_rapido/fonts/
+/bindings/python/src/quavent_rapido/*quavent_engine.*
+/bindings/python/build/
+*.egg-info/
+__pycache__/
+node_modules/
+*.nupkg
+*.tgz
+*.whl
+THIRD-PARTY-NOTICES.txt
+/bindings/python/LICENSE
+/packages/
 
 # Gerçek raporlar, çevrilmiş halleri ve çıktılar depoya girmesin
 /out/

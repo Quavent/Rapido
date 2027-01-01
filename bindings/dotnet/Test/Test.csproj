@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Paketlenmiş NuGet'i dener: dotnet run -p:RapidoVersion=... -p:RestoreAdditionalProjectSources=... -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup><PackageReference Include="Quavent.Rapido" Version="$(RapidoVersion)" /></ItemGroup>
+</Project>

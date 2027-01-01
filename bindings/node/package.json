@@ -1,0 +1,16 @@
+{
+  "name": "@quavent/rapido",
+  "version": "0.0.0",
+  "description": "Create PDF reports from Rapido .qrpt files and JSON data in Node.js and the browser. Converts FastReport .frx files.",
+  "keywords": ["report", "reporting", "pdf", "pdf-generation", "report-generator", "barcode", "fastreport", "wasm"],
+  "license": "MPL-2.0",
+  "homepage": "https://rapido.quavent.com",
+  "repository": { "type": "git", "url": "git+https://github.com/Quavent/Rapido.git", "directory": "bindings/node" },
+  "bugs": "https://github.com/Quavent/Rapido/issues",
+  "type": "module",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" }, "./package.json": "./package.json" },
+  "types": "./index.d.ts",
+  "files": ["index.js", "index.d.ts", "quavent.wasm", "fonts", "LICENSE", "THIRD-PARTY-NOTICES.txt"],
+  "engines": { "node": ">=18" },
+  "publishConfig": { "access": "public" }
+}

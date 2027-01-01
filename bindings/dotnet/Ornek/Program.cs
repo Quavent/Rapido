@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-using Quavent;
+using Quavent.Rapido;
 
 // Kullanım: Ornek <OgrenciListesi.qrpt> <çıktı.pdf>
 Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -16,6 +16,6 @@ foreach (var uyari in rapor.Warnings) Console.WriteLine($"uyarı: {uyari}");
 Console.WriteLine("PDF hazır.");
 
 try { Report.Load(args[0]).ToPdf(); }
-catch (QuaventException e) { Console.WriteLine($"Veri verilmezse: {e.Message}"); }
+catch (RapidoException e) { Console.WriteLine($"Veri verilmezse: {e.Message}"); }
 
 record Student(string FirstName, string Surname, string IdentityNumber, byte[]? PhotoByte);

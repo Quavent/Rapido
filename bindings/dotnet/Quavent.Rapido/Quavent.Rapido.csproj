@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Quavent.Rapido</PackageId>
+    <Authors>Quavent</Authors>
+    <Description>Create PDF reports from Rapido .qrpt files and your own objects. Banded reports, groups, totals, expressions and barcodes. Design reports at rapido.quavent.com.</Description>
+    <PackageTags>report;reporting;pdf;report-designer;report-generator;barcode;fastreport</PackageTags>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://rapido.quavent.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Quavent/Rapido</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../designer/web/fonts/*.ttf" LogicalName="%(Filename)%(Extension)" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <!-- Paketlemede packaging/pack.mjs doldurur. -->
+    <None Include="runtimes/**" Pack="true" PackagePath="runtimes" />
+    <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="/" Condition="Exists('THIRD-PARTY-NOTICES.txt')" />
+    <!-- Bu repoda geliştirirken: engine klasöründe derlenen motor. -->
+    <None Include="native/*" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" Pack="false" />
+  </ItemGroup>
+</Project>

@@ -22,9 +22,9 @@ Raporunu sürükle bırakla tasarla, JSON veriye bağla, metni seçilebilen vekt
 - **Sayı ve tarih biçimleri:** `1.234,50`, para birimi, yüzde, `gg.aa.yyyy`
 - **FastReport .NET içeri aktarma:** `.frx` dosyasını `.qrpt` yapar, çeviremediği her şeyi listeler
 - **Açık dosya biçimi:** `.qrpt` düz JSON'dur; içinde kod veya veritabanı bağlantısı bulunmaz
-- **Koddan kullanım:** Rust, komut satırı, C arayüzü ve C# (.NET)
+- **Koddan kullanım:** Rust, komut satırı, C arayüzü, C# (.NET), Node.js ve Python
 
-Henüz yok: tablo/matrix, grafik, Excel/Word çıktısı; Python, Java ve JavaScript paketleri.
+Henüz yok: tablo/matrix, grafik, Excel/Word çıktısı ve Java paketi.
 
 ## Tasarımcıyı dene
 
@@ -44,14 +44,14 @@ Denemek için `examples/odeme-listesi.qrpt` raporunu aç, `examples/odemeler.jso
 ## C# ile PDF üret
 
 ```csharp
-using Quavent;
+using Quavent.Rapido;
 
 var rapor = Report.Load("OgrenciListesi.qrpt");
 rapor.SetData("Student", ogrenciler);
 rapor.SavePdf("liste.pdf");
 ```
 
-Paket henüz NuGet'te değil. `engine/` içinde `cargo build --release` çalıştır, `quavent_engine.dll` dosyasını `bindings/dotnet/Quavent/native/` içine kopyala ve projeyi referans ver. [Örnek](bindings/dotnet/Ornek/Program.cs)
+NuGet, npm ve PyPI paketleri hazır ama henüz yayınlanmadı. O zamana kadar `engine/` içinde `cargo build --release` çalıştır, `quavent_engine.dll` dosyasını `bindings/dotnet/Quavent.Rapido/native/` içine kopyala ve projeyi referans ver. [Örnek](bindings/dotnet/Ornek/Program.cs)
 
 ## Katkı
 
