@@ -808,3 +808,15 @@ translatePage();
 renderPalette();
 load(JSON.stringify(blank()), '');
 status(WELCOME);
+
+// Sitedeki "örnekle aç" bağlantısı: ?example
+if (location.protocol.startsWith('http') && new URLSearchParams(location.search).has('example')) guard(async () => {
+  const [name, rows] = language === 'tr' ? ['odeme-listesi.qrpt', 'odemeler.json'] : ['payments.qrpt', 'payments.json'];
+  const [report, json] = await Promise.all([name, rows].map(async f => {
+    const response = await fetch('examples/' + f);
+    if (!response.ok) throw new Error(say('{0} indirilemedi ({1}).', f, response.status));
+    return response.text();
+  }));
+  load(report, name);
+  useData(json);
+})();

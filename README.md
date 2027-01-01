@@ -76,6 +76,7 @@ Scripts, matrix objects and calculated expressions are not converted; they are l
 | `engine/` | Rust layout and PDF engine, CLI, C ABI |
 | `converter/` | FastReport `.frx` converter |
 | `bindings/dotnet/` | C# binding and example |
+| `site/` | Project website, built into `dist/site/` |
 | `spec/` | `.qrpt` format and JSON Schema |
 | `examples/` | Example reports and made-up data |
 

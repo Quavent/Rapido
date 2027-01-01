@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Tasarımcıyı derler: dist/web (siteye konacak klasör) ve dist/rapido.html (tek dosya).
+// Tasarımcıyı derler: dist/web (siteye konacak klasör), dist/site (proje sayfasıyla birlikte) ve dist/rapido.html (tek dosya).
 // Kullanım: node build.mjs
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,13 @@ const wasm = join(target, 'wasm32-unknown-unknown', 'release', 'quavent_web.wasm
 mkdirSync(dist, { recursive: true });
 cpSync(web, join(dist, 'web'), { recursive: true });
 cpSync(wasm, join(dist, 'web', 'quavent.wasm'));
+for (const f of ['payments.qrpt', 'payments.json', 'odeme-listesi.qrpt', 'odemeler.json']) cpSync(join(here, '..', 'examples', f), join(dist, 'web', 'examples', f));
+
+// dist/site: proje sayfası, altında /app/designer/
+const site = join(dist, 'site');
+cpSync(join(here, '..', 'site'), site, { recursive: true });
+for (const f of ['designer.png', 'tasarimci.png']) cpSync(join(here, '..', 'docs', f), join(site, f));
+cpSync(join(dist, 'web'), join(site, 'app', 'designer'), { recursive: true });
 
 const text = f => readFileSync(join(web, f), 'utf8');
 const files = [['quavent.wasm', wasm], ...readdirSync(join(web, 'fonts')).filter(f => f.endsWith('.ttf')).map(f => [`fonts/${f}`, join(web, 'fonts', f)])];

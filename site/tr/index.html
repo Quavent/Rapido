@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rapido – tarayıcıda çalışan açık kaynak rapor tasarımcısı</title>
+<meta name="description" content="Sürükle bırakla rapor tasarla, FastReport .frx dosyalarını içeri aktar, tarayıcıda PDF al. Açık kaynak; verilerin bilgisayarından çıkmaz.">
+<link rel="canonical" href="https://rapido.quavent.com/tr/">
+<link rel="alternate" hreflang="en" href="https://rapido.quavent.com/">
+<link rel="alternate" hreflang="tr" href="https://rapido.quavent.com/tr/">
+<link rel="alternate" hreflang="x-default" href="https://rapido.quavent.com/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Rapido – tarayıcıda çalışan açık kaynak rapor tasarımcısı">
+<meta property="og:description" content="Sürükle bırakla rapor tasarla, FastReport .frx dosyalarını içeri aktar, tarayıcıda PDF al. Açık kaynak; verilerin bilgisayarından çıkmaz.">
+<meta property="og:url" content="https://rapido.quavent.com/tr/">
+<meta property="og:image" content="https://rapido.quavent.com/tasarimci.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="report">
+  <nav class="band" data-band="Sayfa başlığı"><strong>Rapido</strong><a href="https://github.com/Quavent/Rapido">GitHub</a><a href="/" hreflang="en" lang="en">English</a></nav>
+  <main>
+  <section class="band main" data-band="Rapor başlığı">
+    <h1>Raporunu tarayıcıda tasarla, PDF'ini al.</h1>
+    <p class="lead">Rapido açık kaynak bir rapor tasarımcısıdır. Alanlarını sayfaya sürükle, grupla, toplam ve barkod ekle, bas. Raporun ve verilerin bilgisayarından çıkmaz.</p>
+    <div class="actions"><a class="button primary" href="/app/designer/">Tasarımcıyı aç</a><a class="button" href="/app/designer/?example">Örnek raporla aç</a></div>
+    <img src="/tasarimci.png" width="1400" height="760" alt="Seviye ve şubeye göre gruplanmış ödeme listesini gösteren Rapido tasarımcısı">
+  </section>
+  <section class="band" data-band="Veri">
+    <h2>Neler yapar?</h2>
+    <dl><dt>Bantlı yapı</dt><dd>Rapor başlığı, sayfa başlığı ve altı, sütun başlığı, veri ve özet bantları; çok sütunlu etiketler.</dd><dt>Grup ve toplam</dt><dd>İç içe gruplar; grup, sayfa veya rapor için toplam, ortalama, en az, en çok ve adet.</dd><dt>Barkod</dt><dd>Karekod, Code 128, EAN-13, EAN-8, Code 39 ve ITF.</dd><dt>PDF çıktısı</dt><dd>Metni seçilebilen, yazı tipleri gömülü vektörel PDF.</dd><dt>Kendi verin</dt><dd>Satırlarını JSON olarak yükle, alanları tasarımcı oluştursun.</dd><dt>Diller</dt><dd>Tasarımcı Türkçe ve İngilizce.</dd></dl>
+  </section>
+  <section class="band" data-band="Veri">
+    <h2>FastReport dosyalarını getir</h2>
+    <p>FastReport .NET <code>.frx</code> dosyanı içeri aktar ve düzenlemeye devam et. Rapido script ve matrix gibi çeviremediği her şeyi listeler; hiçbir şey habersiz kaybolmaz.</p>
+    <h2>Kendi uygulamandan bas</h2>
+    <p>Raporlar düz JSON dosyasıdır. Motor Rust ile yazıldı; C# paketi, komut satırı aracı ve C arayüzü var.</p>
+<pre><code>var report = Report.Load("students.qrpt");
+report.SetData("Student", students);
+report.SavePdf("students.pdf");</code></pre>
+  </section>
+  <section class="band" data-band="Rapor özeti">
+    <h2>Ücretsiz ve açık kaynak</h2>
+    <p>Rapido'yu <a href="https://github.com/Quavent/Rapido/blob/main/LICENSE">Mozilla Public License 2.0</a> ile kapalı kaynaklı ve ticari projeler dahil her projede kullanabilirsin. Değiştirdiğin Rapido dosyalarını dağıtırsan o dosyaların kaynağını paylaşman gerekir.</p>
+    <p>Bu erken bir sürüm. Hesaplamalı ifadeler, tablo ve grafik henüz yok. <a href="https://github.com/Quavent/Rapido/issues">Sorun bildir veya özellik öner</a>.</p>
+  </section>
+  </main>
+  <footer class="band" data-band="Sayfa altı"><p>Rapido bir Quavent projesidir.</p><p>FastReport, sahibinin ticari markasıdır. Rapido bağımsızdır, Fast Reports ile bağlantısı yoktur.</p></footer>
+</div>
+</body>
+</html>
