@@ -201,6 +201,7 @@ impl<'a> Layout<'a> {
     }
 
     fn band(&mut self, band: &'a Band, width: f64) -> Result<Block, String> {
+        if !self.visible(&band.visible).map_err(|m| format!("{}: {m}", band.name))? { return Ok(Block { ops: vec![], height: 0.0 }); }
         // Büyüyen veya küçülen nesnenin altındakiler onunla birlikte kayar.
         let mut changes: Vec<(f64, f64)> = vec![];
         let mut order: Vec<(usize, &Element)> = band.elements.iter().enumerate().collect();
@@ -209,6 +210,11 @@ impl<'a> Layout<'a> {
         let mut drawn: Vec<(usize, Vec<Op>)> = vec![];
         let mut content: f64 = 0.0;
         for (i, e) in order {
+            let (name, visible) = match e {
+                Element::Text(t) => (&t.name, &t.visible), Element::Image(p) => (&p.name, &p.visible),
+                Element::Shape(s) => (&s.name, &s.visible), Element::Barcode(b) => (&b.name, &b.visible),
+            };
+            if !self.visible(visible).map_err(|m| format!("{name}: {m}"))? { continue; }
             let mut rect = rect_of(e);
             let original = rect;
             rect[1] += changes.iter().filter(|(bottom, _)| *bottom <= original[1] + EPS).map(|c| c.1).fold(0.0, |a: f64, b| if b.abs() > a.abs() { b } else { a });
@@ -227,13 +233,19 @@ impl<'a> Layout<'a> {
         drawn.sort_by_key(|d| d.0); // çizim sırası dosyadaki sıradır
         let mut ops: Vec<Op> = drawn.into_iter().flat_map(|d| d.1).collect();
         let height = if band.can_grow && content > band.height || band.can_shrink && content < band.height { content } else { band.height };
+        if let Some(f) = &band.fill { ops.insert(0, Op::Bars { rects: vec![[0.0, 0.0, width, height]], color: color(f)? }); }
         if let Some(b) = &band.border { border(b, [0.0, 0.0, width, height], &mut ops)?; }
         Ok(Block { ops, height })
     }
 
+    fn visible(&self, test: &Option<String>) -> Result<bool, String> { test.as_ref().map_or(Ok(true), |t| self.data.test(t)) }
+
     fn text(&mut self, t: &Text, rect: &mut Box4, ops: &mut Vec<Op>) -> Result<(), String> {
         let defaults = &self.report.defaults.text;
-        let font = t.font.as_ref().unwrap_or(&defaults.font);
+        let mut rule = None;
+        for c in &t.conditions { if self.data.test(&c.test)? { rule = Some(c); break; } }
+        if rule.is_some_and(|c| c.hide) { return Ok(()); }
+        let font = rule.and_then(|c| c.font.as_ref()).or(t.font.as_ref()).unwrap_or(&defaults.font);
         let [top, right, bottom, left] = defaults.padding;
         let text = self.data.fill(&t.text, t.format.as_deref(), t.numbers.as_ref().unwrap_or(&self.report.numbers))?;
         let id = self.fonts.get(font, &mut self.warnings)?;
@@ -257,7 +269,8 @@ impl<'a> Layout<'a> {
         let ink = if visible == 0 { 0.0 } else { step * (visible - 1) as f64 + 0.94 * em };
         let lost = ink > rect[3] - top - bottom + 0.3 || widest > inner + 2.0 * EPS;
         let y = rect[1] + top + match t.valign { Valign::Top => 0.0, Valign::Middle => free / 2.0, Valign::Bottom => free };
-        let fill = t.color.as_deref().map_or(Ok([0.0; 3]), color)?;
+        if let Some(f) = rule.and_then(|c| c.fill.as_ref()).or(t.fill.as_ref()) { ops.push(Op::Bars { rects: vec![*rect], color: color(f)? }); }
+        let fill = rule.and_then(|c| c.color.as_deref()).or(t.color.as_deref()).map_or(Ok([0.0; 3]), color)?;
         let clip = over.then_some(*rect);
         let ascent = loaded.ascent * em;
         for (i, (line, last)) in lines.iter().enumerate() {

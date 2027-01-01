@@ -33,8 +33,7 @@ let html = text('index.html');
 // Tek dosyada ağ erişimi tümüyle kapalıdır.
 html = html.replace(/content="default-src[^"]*"/, () => `content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; frame-src blob:"`);
 html = swap(html, '<link rel="stylesheet" href="style.css">', `<style>\n${text('style.css')}</style>`);
-html = swap(html, '<script src="i18n.js"></script>', `<script>\n${text('i18n.js')}</script>`);
-html = swap(html, '<script src="engine.js"></script>', `${embedded}\n<script>\n${text('engine.js')}</script>`);
-html = swap(html, '<script src="app.js"></script>', `<script>\n${text('app.js')}</script>`);
+html = swap(html, '<script src="i18n.js"></script>', `${embedded}\n<script src="i18n.js"></script>`);
+for (const f of ['i18n.js', 'table.js', 'engine.js', 'app.js']) html = swap(html, `<script src="${f}"></script>`, `<script>\n${text(f)}</script>`);
 writeFileSync(join(dist, 'rapido.html'), html);
 console.log('Hazır:', join(dist, 'web'), 've', join(dist, 'rapido.html'));

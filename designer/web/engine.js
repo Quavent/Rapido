@@ -54,6 +54,7 @@ const Engine = (() => {
       throw new Error(say('Motorda beklenmeyen hata oluştu.'));
     }
   }
+  const localTime = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
   const utf8 = s => new TextEncoder().encode(s);
 
   /** Yalnızca raporda geçen yazı tiplerini yükler. */
@@ -75,7 +76,7 @@ const Engine = (() => {
   return {
     fonts,
     async addFont(bytes) { await start(); call('q_font', bytes); userFonts.push(bytes); },
-    async render(report, data, used) { await fonts(used); const r = call('q_render', utf8(report), utf8(data)); return { pdf: r.bytes, warnings: r.warnings }; },
+    async render(report, data, used) { await fonts(used); const r = call('q_render', utf8(report), utf8(data), utf8(localTime())); return { pdf: r.bytes, warnings: r.warnings }; },
     async importFrx(bytes, name) { await start(); return call('q_import', bytes, utf8(name)); },
   };
 })();

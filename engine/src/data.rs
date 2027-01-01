@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Uygulamanın verdiği satırlar, alan okuma, metin şablonları ve tarih biçimleri.
-use crate::{model::*, number};
+use crate::{expr::{self, Expr, Op}, model::*, number};
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Timelike};
-use rust_decimal::Decimal;
+use rust_decimal::{prelude::ToPrimitive, Decimal};
 use serde_json::{Map, Value};
-use std::{borrow::Cow, cmp::Ordering, collections::HashMap, ops::Range};
+use std::{cell::RefCell, cmp::Ordering, collections::HashMap, ops::Range, rc::Rc};
 
 pub type Rows = HashMap<String, Vec<Map<String, Value>>>;
 
@@ -26,11 +26,21 @@ pub struct Data<'a> {
     pub scope: Scope,
     /// (grup içindeki sıra, baştan sıra), 1'den başlar.
     pub row: Option<(usize, usize)>,
+    pub now: Option<NaiveDateTime>,
+    pub warnings: RefCell<Vec<String>>,
+    parsed: RefCell<HashMap<String, Rc<Expr>>>,
 }
+
+/// Bir ifadenin sonucu.
+#[derive(Clone, Debug)]
+enum Val { Null, Number(Decimal), Text(String), Bool(bool), Date(NaiveDateTime) }
+
+/// Hesaplanan satır; verilmezse kaynağın o anki satırı.
+type At<'a> = Option<(&'a str, usize)>;
 
 impl<'a> Data<'a> {
     pub fn new(report: &'a Report, rows: Rows) -> Self {
-        Self { report, rows, current: HashMap::new(), page: 1, total: 0, scope: Scope::None, row: None }
+        Self { report, rows, current: HashMap::new(), page: 1, total: 0, scope: Scope::None, row: None, now: None, warnings: RefCell::default(), parsed: RefCell::default() }
     }
 
     pub fn count(&self, source: &str) -> Result<usize, String> {
@@ -85,55 +95,212 @@ impl<'a> Data<'a> {
         Ok(())
     }
 
-    /// `sum(Kaynak.Alan)`, `avg`, `min`, `max` veya `count(Kaynak)`.
-    fn aggregate(&self, function: &str, arg: &str) -> Result<(Value, FieldKind), String> {
-        let source = arg.split('.').next().unwrap();
+    fn field(&self, path: &str, at: At) -> Result<Val, String> {
+        let source = self.split(path)?.0;
+        let index = match at { Some((s, i)) if s == source => i, _ => self.current.get(source).copied().unwrap_or(0) };
+        let (v, kind) = self.cell(path, index)?;
+        Ok(match (kind, v) {
+            (_, Value::Null) => Val::Null,
+            (FieldKind::Integer | FieldKind::Number, v) => Val::Number(number::decimal(v)?),
+            (FieldKind::Datetime, v) => Val::Date(parse_date(v.as_str().ok_or("tarih ISO 8601 metni olmalı")?)?),
+            (_, Value::Bool(b)) => Val::Bool(*b),
+            (_, Value::String(s)) => Val::Text(s.replace("\r\n", "\n")),
+            (_, Value::Number(n)) => Val::Text(n.to_string()),
+            _ => return Err("liste veya nesne metin olarak basılamaz".into()),
+        })
+    }
+
+    fn known(&self, path: &str) -> bool { self.split(path).is_ok() }
+
+    /// Önce olduğu gibi alan adı aranır; böylece adında `-` geçen alanlar da çalışır.
+    fn parse(&self, text: &str) -> Result<Rc<Expr>, String> {
+        if let Some(e) = self.parsed.borrow().get(text) { return Ok(e.clone()); }
+        let call = text.strip_suffix(')').and_then(|t| t.split_once('('))
+            .filter(|(f, arg)| is_aggregate(f) && (self.known(arg) || self.report.data.contains_key(*arg)));
+        let e = Rc::new(if self.known(text) { Expr::Name(text.into()) }
+            else if let Some((f, arg)) = call { Expr::Call(f.into(), vec![Expr::Name(arg.into())]) }
+            else { expr::parse(text)? });
+        self.parsed.borrow_mut().insert(text.into(), e.clone());
+        Ok(e)
+    }
+
+    /// Koşul; boş değer yanlış sayılır.
+    pub fn test(&self, text: &str) -> Result<bool, String> {
+        self.parse(text).and_then(|e| self.eval(&e, None)).and_then(truth).map_err(|e| format!("koşul {text}: {e}"))
+    }
+
+    fn eval(&self, e: &Expr, at: At) -> Result<Val, String> {
+        let integer = |n: usize| Ok(Val::Number(n.into()));
+        let row = || self.row.ok_or("satır numarası yalnızca veri basılırken kullanılabilir");
+        Ok(match e {
+            Expr::Number(n) => Val::Number(*n),
+            Expr::Text(s) => Val::Text(s.clone()),
+            Expr::Bool(b) => Val::Bool(*b),
+            Expr::Null => Val::Null,
+            Expr::Name(n) => return match n.as_str() {
+                "page.number" => integer(self.page),
+                "page.total" => integer(self.total),
+                "row.number" => integer(row()?.0),
+                "row.index" => integer(row()?.1),
+                _ => self.field(n, at),
+            },
+            Expr::Not(a) => Val::Bool(!truth(self.eval(a, at)?)?),
+            Expr::Neg(a) => match self.eval(a, at)? { Val::Null => Val::Null, v => Val::Number(-num(v)?) },
+            Expr::Binary(Op::And, a, b) => Val::Bool(truth(self.eval(a, at)?)? && truth(self.eval(b, at)?)?),
+            Expr::Binary(Op::Or, a, b) => Val::Bool(truth(self.eval(a, at)?)? || truth(self.eval(b, at)?)?),
+            Expr::Binary(op, a, b) => return self.binary(*op, self.eval(a, at)?, self.eval(b, at)?),
+            Expr::Call(f, args) if is_aggregate(f) => {
+                if at.is_some() { return Err("toplam içinde toplam kullanılamaz".into()); }
+                let [arg] = args.as_slice() else { return Err(format!("{f} bir değer ister")) };
+                return self.aggregate(f, arg);
+            }
+            Expr::Call(f, args) => return self.call(f, args, at),
+        })
+    }
+
+    fn binary(&self, op: Op, a: Val, b: Val) -> Result<Val, String> {
+        let order = |a: &Val, b: &Val| match (a, b) {
+            (Val::Number(x), Val::Number(y)) => Ok(x.cmp(y)),
+            (Val::Date(x), Val::Date(y)) => Ok(x.cmp(y)),
+            (Val::Text(x), Val::Text(y)) => Ok(if x == y { Ordering::Equal } else { turkish(x).cmp(&turkish(y)).then_with(|| x.cmp(y)) }),
+            (Val::Bool(x), Val::Bool(y)) => Ok(x.cmp(y)),
+            _ => Err(format!("{} ile {} karşılaştırılamaz", kind(a), kind(b))),
+        };
+        if matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
+            let (x, y) = (matches!(a, Val::Null), matches!(b, Val::Null));
+            return Ok(Val::Bool(if x || y { match op { Op::Eq => x && y, Op::Ne => x != y, _ => false } } else {
+                let o = order(&a, &b)?;
+                match op { Op::Eq => o.is_eq(), Op::Ne => o.is_ne(), Op::Lt => o.is_lt(), Op::Le => o.is_le(), Op::Gt => o.is_gt(), _ => o.is_ge() }
+            }));
+        }
+        if op == Op::Join || op == Op::Add && (matches!(a, Val::Text(_)) || matches!(b, Val::Text(_))) {
+            return Ok(Val::Text(self.show(a, None, &self.report.numbers)? + &self.show(b, None, &self.report.numbers)?));
+        }
+        let big = || "sonuç çok büyük".to_string();
+        Ok(match (op, a, b) {
+            (_, Val::Null, _) | (_, _, Val::Null) => Val::Null,
+            (Op::Sub, Val::Date(x), Val::Date(y)) => Val::Number((Decimal::from((x - y).num_seconds()) / Decimal::from(86400)).normalize()),
+            (Op::Add | Op::Sub, Val::Date(x), Val::Number(n)) => {
+                let seconds = n.checked_mul(Decimal::from(86400)).and_then(|s| s.round().to_i64()).ok_or_else(big)?;
+                let step = chrono::TimeDelta::try_seconds(if op == Op::Add { seconds } else { -seconds }).ok_or_else(big)?;
+                Val::Date(x.checked_add_signed(step).ok_or_else(big)?)
+            }
+            (op, a, b) => {
+                let (x, y) = (num(a)?, num(b)?);
+                if matches!(op, Op::Div | Op::Rem) && y.is_zero() {
+                    self.warnings.borrow_mut().push("sıfıra bölme: sonuç boş bırakıldı".into());
+                    return Ok(Val::Null);
+                }
+                Val::Number(match op { Op::Add => x.checked_add(y), Op::Sub => x.checked_sub(y), Op::Mul => x.checked_mul(y), Op::Div => x.checked_div(y), _ => x.checked_rem(y) }.ok_or_else(big)?.normalize())
+            }
+        })
+    }
+
+    fn call(&self, f: &str, args: &[Expr], at: At) -> Result<Val, String> {
+        let arity = match f {
+            "now" | "today" => 0..=0,
+            "if" | "replace" => 3..=3,
+            "mid" => 2..=3,
+            "round" | "text" => 1..=2,
+            "contains" | "starts" => 2..=2,
+            "coalesce" => 1..=usize::MAX,
+            "empty" | "abs" | "floor" | "ceil" | "upper" | "lower" | "trim" | "len" | "number" | "year" | "month" | "day" => 1..=1,
+            _ => return Err(format!("bilinmeyen işlev: {f}")),
+        };
+        if !arity.contains(&args.len()) { return Err(format!("{f}: değer sayısı yanlış")); }
+        let get = |i: usize| self.eval(&args[i], at);
+        let text = |i: usize| get(i).and_then(|v| self.show(v, None, &self.report.numbers));
+        // Yalnızca gereken seçenek hesaplanır; if(x = 0, 0, a / x) güvenlidir.
+        match f {
+            "if" => return get(if truth(get(0)?)? { 1 } else { 2 }),
+            "coalesce" => { for i in 0..args.len() { let v = get(i)?; if !matches!(v, Val::Null) { return Ok(v); } } return Ok(Val::Null); }
+            "now" | "today" => {
+                let now = self.now.ok_or("saat bilgisi verilmedi")?;
+                return Ok(Val::Date(if f == "now" { now } else { now.date().and_hms_opt(0, 0, 0).unwrap() }));
+            }
+            _ => {}
+        }
+        let first = get(0)?;
+        if f == "empty" { return Ok(Val::Bool(match first { Val::Null => true, Val::Text(s) => s.trim().is_empty(), _ => false })); }
+        if matches!(first, Val::Null) { return Ok(match f { "len" => Val::Number(Decimal::ZERO), "contains" | "starts" => Val::Bool(false), _ => Val::Null }); }
+        let count = |i: usize| num(get(i)?)?.to_usize().ok_or_else(|| format!("{f}: 0 veya daha büyük tam sayı gerekli"));
+        Ok(match f {
+            "abs" => Val::Number(num(first)?.abs()),
+            "floor" => Val::Number(num(first)?.floor()),
+            "ceil" => Val::Number(num(first)?.ceil()),
+            "round" => {
+                let digits = if args.len() == 2 { count(1)?.min(28) as u32 } else { 0 };
+                Val::Number(num(first)?.round_dp_with_strategy(digits, rust_decimal::RoundingStrategy::MidpointAwayFromZero))
+            }
+            "number" => match first { Val::Text(s) => Val::Number(number::decimal(&Value::String(s.trim().into()))?), v => Val::Number(num(v)?) },
+            "year" | "month" | "day" => {
+                let Val::Date(d) = first else { return Err(format!("{f}: tarih bekleniyordu")) };
+                Val::Number(match f { "year" => Decimal::from(d.year()), "month" => d.month().into(), _ => d.day().into() })
+            }
+            "text" => {
+                let pattern = if args.len() == 2 { Some(text(1)?) } else { None };
+                Val::Text(self.show(first, pattern.as_deref(), &self.report.numbers)?)
+            }
+            _ => {
+                let s = self.show(first, None, &self.report.numbers)?;
+                match f {
+                    "upper" => Val::Text(s.chars().flat_map(|c| if c == 'i' { vec!['İ'] } else { c.to_uppercase().collect() }).collect()),
+                    "lower" => Val::Text(s.chars().flat_map(|c| match c { 'I' => vec!['ı'], 'İ' => vec!['i'], c => c.to_lowercase().collect() }).collect()),
+                    "trim" => Val::Text(s.trim().into()),
+                    "len" => Val::Number(s.chars().count().into()),
+                    "contains" => Val::Bool(s.contains(&text(1)?)),
+                    "starts" => Val::Bool(s.starts_with(&text(1)?)),
+                    "replace" => { let from = text(1)?; Val::Text(if from.is_empty() { s } else { s.replace(&from, &text(2)?) }) }
+                    _ => { // mid: ilk harf 1
+                        let (start, len) = (count(1)?.max(1) - 1, if args.len() == 3 { count(2)? } else { usize::MAX });
+                        Val::Text(s.chars().skip(start).take(len).collect())
+                    }
+                }
+            }
+        })
+    }
+
+    /// `sum(Kaynak.Alan)`, `avg`, `min`, `max`, `count(Kaynak)`; içinde hesap da olabilir: `sum(K.Fiyat * K.Adet)`.
+    fn aggregate(&self, function: &str, arg: &Expr) -> Result<Val, String> {
+        let whole = match arg { Expr::Name(n) if self.report.data.contains_key(n) => Some(n.as_str()), _ => None };
+        let mut found = vec![];
+        expr::sources(arg, &mut found);
+        let source = match (whole, found.as_slice()) { (Some(s), _) => s, (None, [s]) => s, _ => return Err(format!("{function}: tek bir kaynağın alanları kullanılmalı")) };
         let count = self.count(source)?;
         let range = match &self.scope {
             Scope::All => 0..count,
             Scope::Rows(r) => r.get(source).cloned().unwrap_or(0..0),
             Scope::None => return Err("toplam yalnızca grup başlığı/altı, rapor başlığı/özeti ve alt bilgi bantlarında kullanılabilir".into()),
         };
-        if function == "count" && arg == source { return Ok((range.len().into(), FieldKind::Integer)); }
-        let mut values = vec![];
-        let (_, _, field) = self.split(arg)?;
-        for i in range { let (v, _) = self.cell(arg, i)?; if !v.is_null() { values.push(v); } }
-        match function {
-            "count" => return Ok((values.len().into(), FieldKind::Integer)),
-            "min" | "max" => {
-                let v = if function == "min" { values.into_iter().min_by(|a, b| compare(a, b)) } else { values.into_iter().max_by(|a, b| compare(a, b)) };
-                return Ok((v.cloned().unwrap_or(Value::Null), field.kind));
+        if whole.is_some() { return if function == "count" { Ok(Val::Number(range.len().into())) } else { Err(format!("{function}: alan adı gerekli")) }; }
+        let mut best: Option<Val> = None;
+        let (mut sum, mut n) = (Decimal::ZERO, 0usize);
+        for i in range {
+            let v = self.eval(arg, Some((source, i)))?;
+            if matches!(v, Val::Null) { continue; }
+            n += 1;
+            match function {
+                "count" => {}
+                "min" | "max" => {
+                    let better = match &best { None => true, Some(b) => truth(self.binary(if function == "min" { Op::Lt } else { Op::Gt }, v.clone(), b.clone())?)? };
+                    if better { best = Some(v); }
+                }
+                _ => {
+                    let Val::Number(x) = v else { return Err("toplanan alan sayı olmalı".into()) };
+                    sum = sum.checked_add(x).ok_or("toplam çok büyük")?;
+                }
             }
-            "sum" | "avg" => {}
-            _ => return Err(format!("bilinmeyen işlev: {function}")),
         }
-        if !matches!(field.kind, FieldKind::Integer | FieldKind::Number) { return Err("toplanan alan sayı olmalı".into()); }
-        let mut sum = Decimal::ZERO;
-        for v in &values { sum = sum.checked_add(number::decimal(v)?).ok_or("toplam çok büyük")?; }
-        if function == "avg" {
-            if values.is_empty() { return Ok((Value::Null, FieldKind::Number)); }
-            sum /= Decimal::from(values.len());
-        }
-        Ok((Value::String(sum.normalize().to_string()), FieldKind::Number))
+        Ok(match function {
+            "count" => Val::Number(n.into()),
+            "min" | "max" => best.unwrap_or(Val::Null),
+            "avg" if n == 0 => Val::Null,
+            "avg" => Val::Number((sum / Decimal::from(n)).normalize()),
+            _ => Val::Number(sum.normalize()),
+        })
     }
 
-    fn resolve(&self, name: &str) -> Result<(Cow<'_, Value>, FieldKind), String> {
-        let integer = |n: usize| Ok((Cow::Owned(n.into()), FieldKind::Integer));
-        let row = || self.row.ok_or("satır numarası yalnızca veri basılırken kullanılabilir");
-        match name {
-            "page.number" => return integer(self.page),
-            "page.total" => return integer(self.total),
-            "row.number" => return integer(row()?.0),
-            "row.index" => return integer(row()?.1),
-            _ => {}
-        }
-        if let Some((function, arg)) = name.strip_suffix(')').and_then(|n| n.split_once('(')) {
-            return self.aggregate(function, arg).map(|(v, k)| (Cow::Owned(v), k));
-        }
-        self.value(name).map(|(v, k)| (Cow::Borrowed(v), k))
-    }
-
-    /// `{Kaynak.Alan}` yerlerini doldurur; `{{` ve `}}` gerçek parantezdir.
+    /// `{...}` yerlerini doldurur; `{{` ve `}}` gerçek parantezdir.
     pub fn fill(&self, template: &str, format: Option<&str>, numbers: &Numbers) -> Result<String, String> {
         let mut out = String::new();
         let mut rest = template;
@@ -143,36 +310,54 @@ impl<'a> Data<'a> {
             rest = &rest[i + 1..];
             if rest.starts_with(c) { out.push_str(c); rest = &rest[1..]; continue; }
             if c == "}" { return Err(format!("eşi olmayan '}}': {template}")); }
-            let end = rest.find('}').ok_or_else(|| format!("kapanmayan '{{': {template}"))?;
-            let name = &rest[..end];
-            let shown = self.resolve(name).and_then(|(v, kind)| show(&v, kind, format, numbers));
+            let end = closing(rest).ok_or_else(|| format!("kapanmayan '{{': {template}"))?;
+            let name = rest[..end].trim();
+            let shown = self.parse(name).and_then(|e| self.eval(&e, None)).and_then(|v| self.show(v, format, numbers));
             out.push_str(&shown.map_err(|e| format!("{{{name}}}: {e}"))?);
             rest = &rest[end + 1..];
         }
         out.push_str(rest);
         Ok(out)
     }
-}
 
-fn show(v: &Value, kind: FieldKind, format: Option<&str>, numbers: &Numbers) -> Result<String, String> {
-    if v.is_null() { return Ok(String::new()); }
-    if kind == FieldKind::Datetime {
-        let s = v.as_str().ok_or("tarih ISO 8601 metni olmalı")?;
-        return format_date(parse_date(s)?, format.unwrap_or("dd.MM.yyyy HH:mm:ss"));
-    }
-    if matches!(kind, FieldKind::Integer | FieldKind::Number) {
-        let d = number::decimal(v)?;
-        return match format { Some(f) => number::format(d, f, numbers), None => Ok(d.to_string().replace('.', &numbers.decimal)) };
-    }
-    match v {
-        Value::String(s) => Ok(s.replace("\r\n", "\n")),
-        Value::Number(n) => Ok(n.to_string().replace('.', &numbers.decimal)),
-        Value::Bool(b) => Ok(b.to_string()),
-        _ => Err("liste veya nesne metin olarak basılamaz".into()),
+    fn show(&self, v: Val, format: Option<&str>, numbers: &Numbers) -> Result<String, String> {
+        Ok(match v {
+            Val::Null => String::new(),
+            Val::Text(s) => s,
+            Val::Bool(b) => b.to_string(),
+            Val::Date(d) => format_date(d, format.unwrap_or("dd.MM.yyyy HH:mm:ss"))?,
+            Val::Number(d) => match format { Some(f) => number::format(d, f, numbers)?, None => d.to_string().replace('.', &numbers.decimal) },
+        })
     }
 }
 
-fn parse_date(s: &str) -> Result<NaiveDateTime, String> {
+/// İfadenin bittiği `}`; tırnak içindekiler sayılmaz.
+fn closing(text: &str) -> Option<usize> {
+    let mut quote = None;
+    for (i, c) in text.char_indices() {
+        match (quote, c) {
+            (None, '}') => return Some(i),
+            (None, '\'' | '"') => quote = Some(c),
+            (Some(q), c) if q == c => quote = None,
+            _ => {}
+        }
+    }
+    text.find('}')
+}
+
+fn is_aggregate(f: &str) -> bool { matches!(f, "sum" | "avg" | "min" | "max" | "count") }
+
+fn kind(v: &Val) -> &'static str {
+    match v { Val::Null => "boş", Val::Number(_) => "sayı", Val::Text(_) => "metin", Val::Bool(_) => "evet/hayır", Val::Date(_) => "tarih" }
+}
+fn truth(v: Val) -> Result<bool, String> {
+    match v { Val::Bool(b) => Ok(b), Val::Null => Ok(false), v => Err(format!("evet/hayır sonucu bekleniyordu, {} geldi", kind(&v))) }
+}
+fn num(v: Val) -> Result<Decimal, String> {
+    match v { Val::Number(n) => Ok(n), v => Err(format!("sayı bekleniyordu, {} geldi", kind(&v))) }
+}
+
+pub fn parse_date(s: &str) -> Result<NaiveDateTime, String> {
     // Saat dilimi varsa bile yazılan yerel saat basılır.
     DateTime::parse_from_rfc3339(s).map(|d| d.naive_local())
         .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f"))

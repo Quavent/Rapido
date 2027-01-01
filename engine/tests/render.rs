@@ -119,3 +119,61 @@ fn barcode_errors() {
     assert!(fail(&r("code128"), &d("Çağla")).contains("ASCII"));
     assert!(fail(&r("itf"), &d("123")).contains("çift"));
 }
+
+/// Veri bandında hesaplanan ifade beklenen metni vermezse nesne adıyla hata döner.
+fn check(expression: &str, expected: &str, row: Value) {
+    let escaped = expected.replace('\'', "''");
+    let r = report(data_band(json!({"type": "text", "name": "T1", "box": [0, 0, 100, 10], "text": format!("{{if(text({expression}) = '{escaped}', '', number('YANLIŞ'))}}")})));
+    if let Err(e) = quavent_engine::render_at(&r, &json!({"S": [row]}).to_string(), Some("2026-06-07T09:30:00")) { panic!("{expression} = {expected}: {e}"); }
+}
+
+#[test]
+fn expressions() {
+    let row = json!({"FirstName": "ipek ışık", "No": 7, "T": "2026-06-01T00:00:00"});
+    for (e, expected) in [
+        ("S.No * 1.20", "8.4"), ("1 + 2 * 3", "7"), ("(1 + 2) * 3", "9"), ("10 % 4", "2"), ("7 / 2", "3.5"), ("0.1 + 0.2", "0.3"), ("-S.No", "-7"),
+        ("upper(S.Ad)", "İPEK IŞIK"), ("lower('IŞIK İPEK')", "ışık ipek"), ("S.Ad + ' - ' + S.No", "ipek ışık - 7"), ("mid(S.Ad, 1, 4)", "ipek"), ("len(S.Ad)", "9"),
+        ("if(S.No >= 5 and not S.No = 6, 'Geçti', 'Kaldı')", "Geçti"), ("round(2.345, 2)", "2.35"), ("round(-2.5)", "-3"),
+        ("text(now(), 'dd.MM.yyyy')", "07.06.2026"), ("today() - S.T", "6"), ("text(S.T + 30, 'dd.MM.yyyy')", "01.07.2026"), ("month(S.T)", "6"),
+        ("text(1234.5, '#,##0.00')", "1,234.50"), ("coalesce(null, S.No)", "7"), ("empty('  ')", "true"), ("contains(S.Ad, 'ışık')", "true"), ("null = null", "true"), ("row.number + 1", "2"),
+        ("if(S.No = 0, 0, 10 / S.No) > 1", "true"), ("replace('a}b', '}', '-')", "a-b"),
+    ] { check(e, expected, row.clone()); }
+    check("S.Ad + '!'", "!", json!({"FirstName": null}));
+    check("coalesce(S.No * 2, 'boş')", "boş", json!({"No": null}));
+}
+
+#[test]
+fn expression_errors_and_warnings() {
+    let run = |t: &str| render(&report(data_band(text(t))), r#"{"S":[{"FirstName":"A","No":1}]}"#);
+    let error = |t: &str| run(t).err().unwrap_or_else(|| panic!("hata bekleniyordu: {t}"));
+    assert!(error("{S.Ad * 2}").contains("sayı bekleniyordu"));
+    assert!(error("{S.No > S.Ad}").contains("karşılaştırılamaz"));
+    assert!(error("{olmayan(1)}").contains("bilinmeyen işlev"));
+    assert!(error("{S.Yok + 1}").contains("tanımlı değil"));
+    assert!(run("{S.No / 0}").unwrap().warnings[0].contains("sıfıra bölme"));
+}
+
+#[test]
+fn totals_of_expressions() {
+    let rows = json!([{"FirstName": "A", "No": 2}, {"FirstName": "A", "No": 5}]);
+    let ok = |t: &str| grouped(json!({}), t, rows.clone()).map(|_| ());
+    ok("{if(sum(S.No * S.No) = 29 and count(if(S.No > 3, 1, null)) = 1 and max(S.No) - min(S.No) = 3 and avg(S.No) = 3.5, '', number('x'))}").unwrap();
+    assert!(ok("{sum(sum(S.No))}").unwrap_err().contains("toplam içinde"));
+}
+
+#[test]
+fn visibility_and_conditions() {
+    let rows: Vec<Value> = (0..54).map(|i| json!({"No": i})).collect();
+    let data = json!({"S": rows}).to_string();
+    let mut bands = data_band(text("{S.No}"));
+    assert_eq!(pages(&render(&report(bands.clone()), &data).unwrap().pdf), 2);
+    bands[0]["visible"] = json!("S.No % 2 = 0"); // yarısı gizlenince tek sayfa
+    assert_eq!(pages(&render(&report(bands), &data).unwrap().pdf), 1);
+
+    let mut t = text("{S.No}");
+    t["fill"] = json!("#EEEEEE");
+    t["conditions"] = json!([{"if": "S.No < 3", "color": "#FF0000", "fill": "#FFFF00"}, {"if": "S.No > 50", "hide": true}]);
+    assert!(render(&report(data_band(t.clone())), &data).is_ok());
+    t["conditions"] = json!([{"if": "S.No"}]);
+    assert!(fail(&report(data_band(t)), &data).contains("T1: koşul S.No"));
+}

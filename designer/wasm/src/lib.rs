@@ -35,11 +35,11 @@ pub unsafe extern "C" fn q_font(ptr: *mut u8, len: usize) -> *mut u8 {
 /// # Safety
 /// Alanlar `q_alloc` ile ayrılmış olmalıdır.
 #[no_mangle]
-pub unsafe extern "C" fn q_render(report: *mut u8, report_len: usize, data: *mut u8, data_len: usize) -> *mut u8 {
-    let (report, data) = (take(report, report_len), take(data, data_len));
+pub unsafe extern "C" fn q_render(report: *mut u8, report_len: usize, data: *mut u8, data_len: usize, now: *mut u8, now_len: usize) -> *mut u8 {
+    let (report, data, now) = (take(report, report_len), take(data, data_len), take(now, now_len));
     reply((|| {
         let text = |b| String::from_utf8(b).map_err(|_| "girdi UTF-8 değil".to_string());
-        let out = quavent_engine::render(&text(report)?, &text(data)?)?;
+        let out = quavent_engine::render_at(&text(report)?, &text(data)?, Some(&text(now)?))?;
         Ok((json!({ "warnings": out.warnings }), out.pdf))
     })())
 }

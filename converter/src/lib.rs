@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! FastReport .NET `.frx` -> Quavent `.qrpt`. Tanınmayan her öğe ve özellik bildirilir; sessizce atlanmaz.
 mod colors;
+mod expr;
 mod format;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -47,7 +48,6 @@ struct Converter<'a> {
     totals: HashMap<String, Total>,
     band: String,
     objects: usize,
-    bracket: Regex,
     font: Regex,
 }
 
@@ -59,7 +59,6 @@ pub fn convert(bytes: &[u8], name: &str) -> Result<Converted, String> {
     if root.tag_name().name() != "Report" { return Err("FastReport .NET rapor dosyası değil".into()); }
     let mut c = Converter {
         root, issues: vec![], assets: Map::new(), fields: HashSet::new(), totals: HashMap::new(), band: String::new(), objects: 0,
-        bracket: Regex::new(r"\[([^\[\]]+(?:\[[^\[\]]*\][^\[\]]*)*)\]").unwrap(),
         font: Regex::new(r"^(.+?), ([\d.]+)pt(?:, style=(.+))?$").unwrap(),
     };
     let report = c.run(name);
@@ -71,6 +70,25 @@ fn elements<'a>(e: Xml<'a, 'a>) -> impl Iterator<Item = Xml<'a, 'a>> { e.childre
 fn child<'a>(e: Xml<'a, 'a>, tag: &str) -> Option<Xml<'a, 'a>> { elements(e).find(|c| c.has_tag_name(tag)) }
 fn round(v: f64, digits: i32) -> f64 { let k = 10f64.powi(digits); (v * k).round_ties_even() / k }
 fn mm(px: f64) -> f64 { round(px / PX_PER_MM, 2) }
+/// Adında özel karakter olan alan ifadede köşeli parantezle yazılır.
+fn field_name(f: &str) -> String {
+    let plain = f.starts_with(|c: char| c.is_alphabetic() || c == '_') && f.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    if plain { f.into() } else { format!("[{f}]") }
+}
+/// En dıştaki `[...]` bölümleri, parantezler dahil; içlerinde başka köşeli parantez olabilir.
+fn brackets(text: &str) -> Vec<(usize, usize)> {
+    let (mut out, mut open) = (vec![], vec![]);
+    for (i, c) in text.char_indices() {
+        if c == '[' { open.push(i); }
+        if c == ']' {
+            let Some(start) = open.pop() else { continue };
+            // Kapanmamış bir dış parantez varsa içteki yine de bulunur.
+            out.retain(|(a, _)| *a < start);
+            if i > start + 1 { out.push((start, i + 1)); }
+        }
+    }
+    out
+}
 fn escape(s: &str) -> String { s.replace('{', "{{").replace('}', "}}").replace("\r\n", "\n") }
 
 impl<'a> Converter<'a> {
@@ -142,12 +160,23 @@ impl<'a> Converter<'a> {
         let kind = n.take("TotalType").unwrap_or_else(|| "Sum".into());
         let expression = n.take("Expression").unwrap_or_default();
         let evaluator = n.take("Evaluator");
+        let condition = n.take("EvaluateCondition").filter(|c| !c.is_empty());
         let source = self.root.descendants().find(|b| b.has_tag_name("DataBand") && b.attribute("Name") == evaluator.as_deref()).and_then(|b| b.attribute("DataSource"));
-        let template = match (kind.as_str(), source, self.field_only(&expression)) {
-            ("Count", Some(s), _) => Some(format!("{{count({s})}}")),
-            ("Sum" | "Avg" | "Min" | "Max", Some(s), Some(f)) if f.split('.').next() == Some(s) => Some(format!("{{{}({f})}}", kind.to_lowercase())),
-            _ => None,
-        };
+        let template = source.and_then(|source| {
+            // Toplam yalnızca sayılan bandın kendi alanlarını kullanabilir.
+            let own = |text: &str| expr::translate(text, None, &|f| (self.fields.contains(f) && f.split('.').next() == Some(source)).then(|| field_name(f)));
+            let test = match &condition { Some(c) => Some(own(c)?), None => None };
+            match (kind.as_str(), test) {
+                ("Count", None) => Some(format!("count({source})")),
+                ("Count", Some(c)) => Some(format!("count(if({c}, 1, null))")),
+                ("Sum" | "Avg" | "Min" | "Max", c) => {
+                    let value = own(&expression)?;
+                    let f = kind.to_lowercase();
+                    Some(match c { Some(c) => format!("{f}(if({c}, {value}, null))"), None => format!("{f}({value})") })
+                }
+                _ => None,
+            }
+        });
         if template.is_none() { self.manual(&n.name, format!("toplam çevrilmedi: {kind} {expression}")); }
         self.totals.insert(n.name.clone(), Total { template, print_on: n.take("PrintOn") });
         self.finish(n);
@@ -229,6 +258,8 @@ impl<'a> Converter<'a> {
                 None => self.info(&n.name, "veri kaynağı yok; bir kez basılacak"),
             }
         }
+        self.visible(&mut n, &mut band);
+        self.fill(&mut n, &mut band);
         self.border(&mut n, &mut band, false);
         let mut list = vec![];
         for c in elements(e) {
@@ -266,13 +297,14 @@ impl<'a> Converter<'a> {
         self.objects += 1;
         let mut n = Node::new(e);
         n.ignore(&["Name"]);
-        for c in elements(e) { self.manual(&n.name, format!("iç öğe {} çevrilmedi", c.tag_name().name())); }
+        for c in elements(e).filter(|c| !(kind == "text" && c.has_tag_name("Highlight"))) { self.manual(&n.name, format!("iç öğe {} çevrilmedi", c.tag_name().name())); }
         let rect = ["Left", "Top", "Width", "Height"].map(|k| mm(self.number(&mut n, k).unwrap_or(0.0)));
         if rect[0] < 0.0 || rect[1] < 0.0 { self.info(&n.name, "bandın dışına taşıyor (negatif konum); aynen korundu"); }
         let mut o = Map::new();
         o.insert("type".into(), kind.into());
         o.insert("name".into(), n.name.clone().into());
         o.insert("box".into(), json!(rect));
+        self.visible(&mut n, &mut o);
         (n, o)
     }
 
@@ -285,6 +317,9 @@ impl<'a> Converter<'a> {
         let t = n.take("Text").unwrap_or_default();
         o.insert("text".into(), self.template(&t, &n.name).into());
         self.format(&mut n, &mut o);
+        self.fill(&mut n, &mut o);
+        let conditions = self.conditions(e, &n.name, &t);
+        if !conditions.is_empty() { o.insert("conditions".into(), conditions.into()); }
         if let Some(f) = n.take("Font") {
             let font = self.font(&f, &n.name);
             if font != json!({ "family": "Arial", "size": 10.0 }) { o.insert("font".into(), font); }
@@ -402,28 +437,74 @@ impl<'a> Converter<'a> {
     fn template(&mut self, text: &str, name: &str) -> String {
         let mut out = String::new();
         let mut pos = 0;
-        for m in self.bracket.clone().find_iter(text) {
-            out.push_str(&escape(&text[pos..m.start()]));
-            pos = m.end();
-            let (whole, inner) = (m.as_str(), &m.as_str()[1..m.len() - 1]);
+        for (start, end) in brackets(text) {
+            out.push_str(&escape(&text[pos..start]));
+            pos = end;
+            let (whole, inner) = (&text[start..end], &text[start + 1..end - 1]);
             let problem = if self.fields.contains(inner) { out.push_str(&format!("{{{inner}}}")); None }
-                else if let Some(t) = self.totals.get(inner) {
-                    match &t.template {
-                        Some(x) if t.print_on.as_deref() == Some(&self.band) => { out.push_str(x); None }
-                        _ => Some("toplam bu bantta çevrilemedi"),
-                    }
-                } else {
-                    match inner {
-                        "Row#" => { out.push_str("{row.number}"); None }
-                        "AbsRow#" => { out.push_str("{row.index}"); None }
-                        "Page" | "Page#" => { out.push_str("{page.number}"); None }
-                        "TotalPages" | "TotalPages#" => { out.push_str("{page.total}"); None }
-                        _ => Some("ifade çevrilmedi"),
-                    }
-                };
+                else if let Some(x) = self.name(inner) { out.push_str(&format!("{{{x}}}")); None }
+                else if self.totals.contains_key(inner) { Some("toplam bu bantta çevrilemedi") }
+                else if let Some(x) = self.expression(inner, None, name) { out.push_str(&format!("{{{x}}}")); None }
+                else { Some("ifade çevrilmedi") };
             if let Some(p) = problem { out.push_str(&escape(whole)); self.manual(name, format!("{p}: {whole}")); }
         }
         out + &escape(&text[pos..])
+    }
+
+    /// Köşeli parantez içindeki adın karşılığı.
+    fn name(&self, name: &str) -> Option<String> {
+        if self.fields.contains(name) { return Some(field_name(name)); }
+        if let Some(t) = self.totals.get(name) { return t.template.clone().filter(|_| t.print_on.as_deref() == Some(&self.band)); }
+        Some(match name {
+            "Row#" => "row.number", "AbsRow#" => "row.index", "Page" | "Page#" => "page.number", "TotalPages" | "TotalPages#" => "page.total", "Date" => "now()",
+            _ => return None,
+        }.into())
+    }
+
+    fn expression(&mut self, text: &str, value: Option<&str>, name: &str) -> Option<String> {
+        let out = expr::translate(text, value, &|n| self.name(n))?;
+        let outside: String = out.split('\'').step_by(2).collect(); // tırnak içleri hariç
+        if outside.contains('/') { self.info(name, "bölme var; C# tam sayı bölümünün küsuratını atar, Rapido atmaz"); }
+        Some(out)
+    }
+
+    /// Koşullu görünürlük ve sabit gizleme.
+    fn visible(&mut self, n: &mut Node, o: &mut Map<String, Value>) {
+        if n.take("Visible").as_deref() == Some("false") { o.insert("visible".into(), "false".into()); }
+        if let Some(e) = n.take("VisibleExpression").filter(|e| !e.is_empty()) {
+            match self.expression(&e, None, &n.name) {
+                Some(x) => { o.insert("visible".into(), x.into()); }
+                None => self.manual(&n.name, format!("görünme koşulu çevrilmedi: {e}")),
+            }
+        }
+    }
+
+    fn fill(&mut self, n: &mut Node, o: &mut Map<String, Value>) {
+        if let Some(c) = n.take("Fill.Color").filter(|c| c != "Transparent") { let c = self.color(&c, &n.name); o.insert("fill".into(), c.into()); }
+    }
+
+    /// Koşullu biçimler; `Value`, metindeki tek ifadenin değeridir.
+    fn conditions(&mut self, e: Xml<'a, 'a>, name: &str, text: &str) -> Vec<Value> {
+        let found: Vec<_> = brackets(text).into_iter().map(|(a, b)| text[a + 1..b - 1].to_string()).collect();
+        let value = match found.as_slice() { [one] => self.name(one).or_else(|| self.expression(one, None, name)), _ => None };
+        let mut out = vec![];
+        for c in elements(e).filter(|c| c.has_tag_name("Highlight")).flat_map(elements) {
+            let mut n = Node::new(c);
+            n.name = name.into();
+            let source = n.take("Expression").unwrap_or_default();
+            let Some(test) = self.expression(&source, value.as_deref(), name) else { self.manual(name, format!("koşullu biçim çevrilmedi: {source}")); continue };
+            let mut o = Map::new();
+            o.insert("if".into(), test.into());
+            let color = n.take("TextFill.Color").unwrap_or_else(|| "Red".into());
+            if n.take("ApplyTextFill").as_deref() != Some("false") { let c = self.color(&color, name); o.insert("color".into(), c.into()); }
+            if n.flag("ApplyFill") { self.fill(&mut n, &mut o); } else { n.ignore(&["Fill.Color"]); }
+            let font = n.take("Font");
+            if n.flag("ApplyFont") { if let Some(f) = font { let f = self.font(&f, name); o.insert("font".into(), f); } }
+            if n.take("Visible").as_deref() == Some("false") { o.insert("hide".into(), true.into()); }
+            self.finish(n);
+            out.push(Value::Object(o));
+        }
+        out
     }
 
     fn asset(&mut self, encoded: &str, name: &str) -> Option<String> {
@@ -477,5 +558,8 @@ impl<'a> Converter<'a> {
     }
     fn unsupported(&mut self, e: Xml) { self.manual(e.attribute("Name").unwrap_or(e.tag_name().name()), format!("{} desteklenmiyor", e.tag_name().name())); }
     fn manual(&mut self, name: &str, text: impl AsRef<str>) { self.issues.push(Issue { manual: true, text: format!("{name}: {}", text.as_ref()) }); }
-    fn info(&mut self, name: &str, text: &str) { self.issues.push(Issue { manual: false, text: format!("{name}: {text}") }); }
+    fn info(&mut self, name: &str, text: &str) {
+        let text = format!("{name}: {text}");
+        if !self.issues.iter().any(|i| i.text == text) { self.issues.push(Issue { manual: false, text }); }
+    }
 }

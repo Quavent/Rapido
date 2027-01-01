@@ -30,6 +30,8 @@
       "properties": { "type": { "type": "string" }, "data": { "type": "string", "contentEncoding": "base64" } } } }
   },
   "$defs": {
+    "condition": { "type": "object", "required": ["if"], "additionalProperties": false, "properties": {
+      "if": { "type": "string" }, "color": { "$ref": "#/$defs/color" }, "fill": { "$ref": "#/$defs/color" }, "font": { "$ref": "#/$defs/font" }, "hide": { "type": "boolean" } } },
     "numbers": { "type": "object", "required": ["decimal", "group"], "additionalProperties": false, "properties": {
       "decimal": { "type": "string" }, "group": { "type": "string" } } },
     "group": { "type": "object", "required": ["by"], "additionalProperties": false, "properties": {
@@ -52,28 +54,30 @@
       "sort": { "type": "array", "items": { "type": "object", "required": ["by"], "additionalProperties": false,
         "properties": { "by": { "type": "string" }, "descending": { "type": "boolean" } } } },
       "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } },
+      "fill": { "$ref": "#/$defs/color" }, "visible": { "type": "string" },
       "border": { "$ref": "#/$defs/border" },
       "elements": { "type": "array", "items": { "oneOf": [
         { "$ref": "#/$defs/text" }, { "$ref": "#/$defs/image" }, { "$ref": "#/$defs/shape" }, { "$ref": "#/$defs/barcode" } ] } } } },
     "text": { "type": "object", "required": ["type", "name", "box", "text"], "additionalProperties": false, "properties": {
-      "type": { "const": "text" }, "name": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
+      "type": { "const": "text" }, "name": { "type": "string" }, "visible": { "type": "string" }, "fill": { "$ref": "#/$defs/color" },
+      "conditions": { "type": "array", "items": { "$ref": "#/$defs/condition" } }, "box": { "$ref": "#/$defs/four" },
       "text": { "type": "string" }, "format": { "type": "string" }, "numbers": { "$ref": "#/$defs/numbers" }, "font": { "$ref": "#/$defs/font" },
       "color": { "$ref": "#/$defs/color" }, "align": { "enum": ["left", "center", "right", "justify"] },
       "valign": { "enum": ["top", "middle", "bottom"] }, "canGrow": { "type": "boolean" }, "canShrink": { "type": "boolean" },
       "wrap": { "type": "boolean" }, "border": { "$ref": "#/$defs/border" } } },
     "image": { "type": "object", "required": ["type", "name", "box", "fit"], "additionalProperties": false, "properties": {
-      "type": { "const": "image" }, "name": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
+      "type": { "const": "image" }, "name": { "type": "string" }, "visible": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
       "field": { "type": "string" }, "asset": { "type": "string" },
       "fit": { "enum": ["contain", "fill", "auto", "none", "center"] },
       "maxWidth": { "type": "number" }, "maxHeight": { "type": "number" }, "align": { "type": "string" },
       "border": { "$ref": "#/$defs/border" } } },
     "barcode": { "type": "object", "required": ["type", "name", "box", "kind", "text"], "additionalProperties": false, "properties": {
-      "type": { "const": "barcode" }, "name": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
+      "type": { "const": "barcode" }, "name": { "type": "string" }, "visible": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
       "kind": { "enum": ["qr", "code128", "ean13", "ean8", "code39", "itf"] }, "text": { "type": "string" },
       "ecc": { "enum": ["L", "M", "Q", "H"] }, "module": { "type": "number", "exclusiveMinimum": 0 }, "showText": { "type": "boolean" },
       "font": { "$ref": "#/$defs/font" }, "color": { "$ref": "#/$defs/color" }, "border": { "$ref": "#/$defs/border" } } },
     "shape": { "type": "object", "required": ["type", "name", "box", "shape", "stroke"], "additionalProperties": false, "properties": {
-      "type": { "const": "shape" }, "name": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
+      "type": { "const": "shape" }, "name": { "type": "string" }, "visible": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
       "shape": { "enum": ["rectangle", "ellipse"] },
       "stroke": { "type": "object", "required": ["color", "width"], "additionalProperties": false, "properties": {
         "color": { "$ref": "#/$defs/color" }, "width": { "type": "number" } } } } }

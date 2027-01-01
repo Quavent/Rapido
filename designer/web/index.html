@@ -30,6 +30,7 @@
   <select id="language" aria-label="Dil"></select>
   <button id="preview" class="primary" title="F5">PDF önizle</button>
 </header>
+<div id="draft" role="alert" hidden><span id="draftText"></span><button id="draftRestore" class="primary">Geri yükle</button><button id="draftDelete">Sil</button></div>
 <main>
   <aside id="left">
     <section>
@@ -41,7 +42,7 @@
       <h2>Veri alanları</h2>
       <p class="hint">Alanı rapora sürükle.</p>
       <div id="fields"></div>
-      <button id="loadData">Veri yükle (JSON)</button>
+      <button id="loadData">Veri yükle (Excel, CSV, JSON)</button>
       <button id="addSource">Kaynak ekle</button>
       <p class="hint" id="dataInfo"></p>
     </section>
@@ -57,6 +58,7 @@
 </dialog>
 <input type="file" id="file" hidden>
 <script src="i18n.js"></script>
+<script src="table.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 </body>

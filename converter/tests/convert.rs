@@ -21,8 +21,8 @@ fn fields_totals_and_formats() {
 
 #[test]
 fn nothing_is_dropped_silently() {
-    let (_, issues) = run(r#"<DataBand Name="D" DataSource="O" BeforePrintEvent="X"><TextObject Name="A" Text="[O.P * 2] [T]" Angle="90" TextFill.Color="100, 1, 2, 3"/><MatrixObject Name="M"/></DataBand>"#);
-    for expected in ["[O.P * 2]", "toplam bu bantta", "Angle=90", "saydam renk", "MatrixObject", "BeforePrintEvent"] {
+    let (_, issues) = run(r#"<DataBand Name="D" DataSource="O" BeforePrintEvent="X"><TextObject Name="A" Text="[O.P * 2] [T] [Format(1)]" Angle="90" TextFill.Color="100, 1, 2, 3"/><MatrixObject Name="M"/></DataBand>"#);
+    for expected in ["[O.P * 2]", "[Format(1)]", "toplam bu bantta", "Angle=90", "saydam renk", "MatrixObject", "BeforePrintEvent"] {
         assert!(issues.iter().any(|i| i.contains(expected)), "{expected}: {issues:?}");
     }
 }
@@ -30,4 +30,17 @@ fn nothing_is_dropped_silently() {
 #[test]
 fn bad_files() {
     for b in [&b"bozuk"[..], b"", b"<x/>", b"\x1f\x8b1", b"\xff\xfe"] { assert!(convert(b, "x").is_err()); }
+}
+
+#[test]
+fn expressions_and_conditions() {
+    let (doc, issues) = run(r#"<DataBand Name="D" DataSource="O" VisibleExpression="[O.P] != 0"><TextObject Name="A" Text="[[O.P] * 1.2m] {x}" Fill.Color="Yellow"><Highlight><Condition Expression="Value &lt; 0"/><Condition Expression="Value &gt; 9" ApplyTextFill="false" ApplyFill="true" Fill.Color="Lime" Visible="false"/></Highlight></TextObject></DataBand><ReportSummaryBand Name="S"><TextObject Name="B" Text="[[T] / 2] [Date]"/></ReportSummaryBand>"#);
+    assert!(issues.is_empty(), "{issues:?}");
+    let band = &doc["pages"][0]["bands"][0];
+    assert_eq!(band["visible"], "O.P != 0");
+    let a = &band["elements"][0];
+    assert_eq!(a["text"], "{O.P * 1.2} {{x}}");
+    assert_eq!(a["fill"], "#FFFF00");
+    assert_eq!(a["conditions"], serde_json::json!([{"if": "(O.P * 1.2) < 0", "color": "#FF0000"}, {"if": "(O.P * 1.2) > 9", "fill": "#00FF00", "hide": true}]));
+    assert_eq!(doc["pages"][0]["bands"][1]["elements"][0]["text"], "{sum(O.P) / 2} {now()}");
 }

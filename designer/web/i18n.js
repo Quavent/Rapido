@@ -10,7 +10,7 @@ const LANGUAGES = {
     'PDF önizleme': 'PDF preview', 'PDF indir': 'Download PDF', 'Kapat': 'Close', 'Tamam': 'OK', 'Vazgeç': 'Cancel', 'Ekle': 'Add', 'kaydedilmedi': 'not saved',
     'Rapor Tasarımcısı': 'Report Designer',
     // sol panel
-    'Bant': 'Band', 'Veri alanları': 'Data fields', 'Alanı rapora sürükle.': 'Drag a field onto the report.', 'Veri yükle (JSON)': 'Load data (JSON)',
+    'Bant': 'Band', 'Veri alanları': 'Data fields', 'Alanı rapora sürükle.': 'Drag a field onto the report.', 'Veri yükle (Excel, CSV, JSON)': 'Load data (Excel, CSV, JSON)',
     'Kaynak ekle': 'Add source', 'Alan ekle': 'Add field', 'seç…': 'select…', 'alan seç…': 'select a field…', 'Sürükle veya çift tıkla': 'Drag or double-click',
     'Henüz alan yok. Veri yükle veya kaynak ekle.': 'No fields yet. Load data or add a source.', 'Veri kaynağı ekle': 'Add data source',
     'Önizleme: yüklenen veri': 'Preview: loaded data', 'Önizleme: otomatik örnek veri': 'Preview: automatic sample data',
@@ -37,6 +37,8 @@ const LANGUAGES = {
     'Adet: {0}': 'Count: {0}', 'Toplam: {0}': 'Sum: {0}', 'Sayfa numarası': 'Page number', 'Toplam sayfa': 'Total pages', 'Satır numarası': 'Row number',
     '{0} nesne seçili': '{0} objects selected', 'İlk seçilene göre:': 'Relative to the first selected:', 'Hizala': 'Align', 'Orta': 'Center', 'Boyut': 'Size',
     'Aynı genişlik': 'Same width', 'Aynı yükseklik': 'Same height',
+    'Zemin': 'Background', 'Görünme koşulu': 'Visible when', 'Koşul': 'Condition', 'Boşsa hep görünür. Örnek: {0}': 'Always visible if empty. Example: {0}',
+    'Koşullu biçim': 'Conditional format', 'Yazı rengi': 'Text color', 'Gizle': 'Hide', 'Koşul ekle': 'Add condition', 'İlk doğru koşul uygulanır.': 'The first true condition applies.', "Hesap: {if(S.Not >= 50, 'Geçti', 'Kaldı')}": "Calculate: {if(S.Score >= 50, 'Pass', 'Fail')}",
     // rapor özellikleri
     'Rapor': 'Report', 'Sayfa': 'Page', 'Kâğıt (mm)': 'Paper (mm)', 'A4 dikey': 'A4 portrait', 'A4 yatay': 'A4 landscape', 'A5 dikey': 'A5 portrait', 'A5 yatay': 'A5 landscape',
     'Kenar boşluğu (mm)': 'Margins (mm)', 'Sayılar': 'Numbers', 'Ayraçlar': 'Separators', 'Yazı tipleri': 'Fonts', 'TTF yükle': 'Load TTF',
@@ -46,6 +48,10 @@ const LANGUAGES = {
     // yeni rapordaki adlar
     'Yeni rapor': 'New report', 'Sayfa1': 'Page1', 'SayfaBasligi': 'PageHeader', 'SayfaAlti': 'PageFooter', 'GrupBasligi': 'GroupHeader', 'GrupAlti': 'GroupFooter', 'Sekil': 'Shape', 'Nesne': 'Object',
     // iletiler
+    'Geri yükle': 'Restore', 'Kaydedilmemiş çalışman duruyor: {0} ({1})': 'You have unsaved work: {0} ({1})', 'Taslak geri yüklendi. Kaydetmeyi unutma.': 'Draft restored. Remember to save it.',
+    'Excel dosyası açılamadı; bozuk veya şifreli olabilir.': 'Could not open the Excel file; it may be damaged or encrypted.', 'Dosya çok büyük.': 'The file is too large.', 'Bu dosya bir .xlsx dosyası değil.': 'This is not an .xlsx file.',
+    'En fazla 200.000 satır yüklenebilir.': 'You can load up to 200,000 rows.', 'Dosyada başlık satırı ve en az bir veri satırı olmalı.': 'The file needs a header row and at least one data row.',
+    "Eski .xls veya şifreli dosya açılamıyor. Excel'de .xlsx olarak kaydedip yeniden dene.": 'Old .xls and encrypted files are not supported. Save it as .xlsx in Excel and try again.',
     'Yeni rapor.': 'New report.', '{0} açıldı.': '{0} opened.', '{0} kaydedildi.': '{0} saved.', '{0} yüklendi.': '{0} loaded.', '{0} dönüştürülüyor…': 'Converting {0}…',
     '{0} içeri aktarıldı': '{0} imported', '{0} içeri aktarıldı. Kaydetmeyi unutma.': '{0} imported. Remember to save it.', '{0} içeri aktarıldı. {1} konu elle düzeltilmeli.': '{0} imported. {1} items need a manual fix.',
     '{0} içeri aktarılamadı: {1}': 'Could not import {0}: {1}', 'Çevrilemeyen, elle düzeltmen gerekenler': 'Not converted, fix these by hand', 'Bilgi': 'Information',

@@ -14,3 +14,19 @@ UTF-8 JSON. Kesin kurallar: [qrpt.schema.json](qrpt.schema.json).
 - **Sayfa bantlarındaki alanlar:** bant basılırken etkin olan satırdan okunur; ilk sayfada bu ilk satırdır.
 - **Resim:** `field` veriden, `asset` dosyanın içinden gelir. `fit: auto`, resmi doğal boyutunda basar ve `maxWidth`/`maxHeight` ile sınırlar.
 - **Güvenlik:** dosyada çalıştırılabilir kod ve veritabanı bağlantısı bulunmaz. Veriyi uygulama verir.
+
+## İfadeler
+
+`{...}` içinde, `visible` ve `conditions[].if` alanlarında kullanılır. Örnek: `{Satir.Fiyat * Satir.Adet}`, `{if(Ogrenci.Not >= 50, 'Geçti', 'Kaldı')}`.
+
+- **Değerler:** `12.5`, `'metin'` (tırnak iki kez yazılır: `'Ali''nin'`), `true`, `false`, `null`. Adında özel karakter olan alan: `[Kaynak.Ad-Soyad]`.
+- **İşleçler:** `+ - * / %`, metin birleştirme `&` (bir taraf metinse `+` da birleştirir), `= != < <= > >=`, `and`, `or`, `not`.
+- **Metin:** `upper`, `lower`, `trim`, `len`, `mid(metin, ilk, uzunluk)` (ilk harf 1), `contains`, `starts`, `replace`.
+- **Sayı:** `round(sayı, basamak)`, `abs`, `floor`, `ceil`, `number(metin)`.
+- **Tarih:** `now()`, `today()`, `year`, `month`, `day`. Tarih + sayı gün ekler; iki tarihin farkı gündür.
+- **Diğer:** `if(koşul, doğruysa, yanlışsa)`, `coalesce(a, b, ...)` ilk dolu değer, `empty(x)`, `text(x, 'desen')`.
+- **Toplamda hesap:** `{sum(Satir.Fiyat * Satir.Adet)}`, koşullu: `{sum(if(Satir.Iade, 0, Satir.Tutar))}`.
+- **Boş değer:** hesap sonucu boş olur, karşılaştırma yanlış olur. Sıfıra bölme boş sonuç ve uyarı verir.
+
+- **`visible`:** sonucu yanlışsa nesne basılmaz; bant ise yer de kaplamaz.
+- **`conditions`:** metinde ilk doğru koşulun `color`, `fill`, `font` veya `hide` ayarı uygulanır.

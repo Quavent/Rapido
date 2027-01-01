@@ -447,6 +447,7 @@ dependencies = [
  "chrono",
  "fontdb",
  "image",
+ "libc",
  "miniz_oxide 0.9.1",
  "pdf-writer",
  "qrcodegen",

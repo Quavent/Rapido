@@ -275,7 +275,13 @@
               ],
               "text": "{Odeme.Ucret}",
               "format": "#,##0.00",
-              "align": "right"
+              "align": "right",
+              "conditions": [
+                {
+                  "if": "Odeme.Ucret < 0",
+                  "color": "#B3261E"
+                }
+              ]
             },
             {
               "type": "text",

@@ -124,6 +124,10 @@ pub struct Band {
     /// Dıştan içe gruplar; yalnızca veri bandında.
     #[serde(default)]
     pub groups: Vec<Group>,
+    /// Zemin rengi.
+    pub fill: Option<String>,
+    /// Yanlışsa bant basılmaz ve yer kaplamaz.
+    pub visible: Option<String>,
     pub border: Option<Border>,
     pub elements: Vec<Element>,
 }
@@ -202,6 +206,11 @@ pub struct Text {
     pub numbers: Option<Numbers>,
     pub font: Option<Font>,
     pub color: Option<String>,
+    pub fill: Option<String>,
+    pub visible: Option<String>,
+    /// İlk doğru koşulun görünümü uygulanır.
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
     #[serde(default)]
     pub align: Align,
     #[serde(default)]
@@ -216,6 +225,18 @@ pub struct Text {
 }
 fn yes() -> bool { true }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Condition {
+    #[serde(rename = "if")]
+    pub test: String,
+    pub color: Option<String>,
+    pub fill: Option<String>,
+    pub font: Option<Font>,
+    #[serde(default)]
+    pub hide: bool,
+}
+
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Fit { Contain, Fill, Auto, None, Center }
@@ -226,6 +247,7 @@ pub struct Image {
     pub name: String,
     #[serde(rename = "box")]
     pub rect: Box4,
+    pub visible: Option<String>,
     pub field: Option<String>,
     pub asset: Option<String>,
     pub fit: Fit,
@@ -242,8 +264,8 @@ pub enum ShapeKind { Rectangle, Ellipse }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shape {
-    #[serde(rename = "name")]
-    pub _name: String,
+    pub name: String,
+    pub visible: Option<String>,
     #[serde(rename = "box")]
     pub rect: Box4,
     pub shape: ShapeKind,
@@ -263,6 +285,7 @@ pub struct Barcode {
     pub name: String,
     #[serde(rename = "box")]
     pub rect: Box4,
+    pub visible: Option<String>,
     pub kind: BarcodeKind,
     pub text: String,
     #[serde(default)]

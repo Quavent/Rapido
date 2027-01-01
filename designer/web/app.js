@@ -116,6 +116,7 @@ function render() {
   $('zoom').value = Math.round(zoom * 100) + '%';
   const dirty = snapshot() !== savedState;
   $('title').textContent = (fileName || doc.name + '.qrpt') + (dirty ? ' • ' + say('kaydedilmedi') : '');
+  keepDraft(dirty);
   document.title = (dirty ? '• ' : '') + doc.name + ' – Rapido';
 }
 
@@ -134,7 +135,7 @@ function renderPaper() {
 
 function renderBand(band, top, group) {
   const label = say(BANDS[band.type]) + (group ? ': ' + group.by.split('.')[1] : '');
-  const node = h('div', { className: 'band' + (selectedBand === band ? ' selected' : ''), style: { left: S(page().margins[3]), top: S(top), width: S(printable()), height: S(band.height) } });
+  const node = h('div', { className: 'band' + (selectedBand === band ? ' selected' : ''), style: { backgroundColor: band.fill ?? '', left: S(page().margins[3]), top: S(top), width: S(printable()), height: S(band.height) } });
   node.append(h('button', { className: 'tag', title: `${label} (${band.name})`, style: { right: `calc(100% + ${S(page().margins[3])})` }, onclick: () => selectBand(band) }, label));
   if (band.columns > 1) node.append(h('div', { className: 'column-end', style: { left: S(printable() / band.columns) } }));
   if (band.border) {
@@ -194,7 +195,7 @@ function renderText(el) {
   return h('div', { className: 'text', style: {
     padding: [t, r + inset, b, l + inset].map(S).join(' '), justifyContent: { middle: 'center', bottom: 'flex-end' }[el.valign] ?? 'flex-start',
     font: `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${size * PX * zoom}px "${f.family.replace(/["\\]/g, '')}", ${{ 'Times New Roman': 'Tinos', 'Courier New': 'Cousine' }[f.family] ?? 'Arimo'}`,
-    textDecoration: line || 'none', color: el.color ?? '#000', whiteSpace: el.wrap === false ? 'pre' : 'pre-wrap',
+    textDecoration: line || 'none', color: el.color ?? '#000', backgroundColor: el.fill ?? '', whiteSpace: el.wrap === false ? 'pre' : 'pre-wrap',
   } }, inner);
 }
 
@@ -439,8 +440,20 @@ function inferType(values) {
   if (all(x => /^(\/9j\/|iVBORw0|R0lGOD|Qk)[\w+/=]{60,}$/.test(x))) return 'image';
   return 'string';
 }
-function useData(text) {
-  const next = JSON.parse(text.replace(/^\uFEFF/, ''));
+const useData = text => setData(JSON.parse(text.replace(/^\uFEFF/, '')));
+async function readData(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (/\.json$/i.test(file.name)) return useData(new TextDecoder().decode(bytes));
+  const tables = await Table.read(file.name, bytes), next = {};
+  for (const [name, rows] of Object.entries(tables)) {
+    // Sütunları rapordaki bir kaynağa uyuyorsa o kaynağın verisi sayılır.
+    const columns = new Set(Object.keys(rows[0]));
+    const match = Object.entries(doc.data).find(([s, d]) => !(s in next) && Object.keys(d.fields).length && Object.entries(d.fields).every(([n, f]) => columns.has(Table.clean(f.source ?? n))));
+    next[match?.[0] ?? name] = match ? rows.map(r => ({ ...r, ...Object.fromEntries(Object.entries(match[1].fields).map(([n, f]) => [f.source ?? n, r[Table.clean(f.source ?? n)]])) })) : rows;
+  }
+  setData(next);
+}
+function setData(next) {
   const ok = next && !Array.isArray(next) && typeof next === 'object' && Object.values(next).every(r => Array.isArray(r) && r.every(x => x && typeof x === 'object' && !Array.isArray(x)));
   if (!ok) throw new Error('Veri şu biçimde olmalı: {"Kaynak": [{"Alan": "değer"}]}');
   data = next;
@@ -502,6 +515,31 @@ function color(label, get, put) {
   i.onchange = () => edit(() => put(i.value.toUpperCase()));
   return row(label, i);
 }
+/** Boş bırakılabilen renk. */
+function optionalColor(label, o, key, usual) {
+  return [check(label, () => o[key], v => { if (v) o[key] = usual; else delete o[key]; }), ...(o[key] ? [color('Renk', () => o[key], v => { o[key] = v; })] : [])];
+}
+function visiblePanel(o) {
+  return [heading('Görünme koşulu'), txt('Koşul', () => o.visible, v => set(o, 'visible', v.trim())), h('p', { className: 'hint' }, say('Boşsa hep görünür. Örnek: {0}', exampleTest()))];
+}
+/** İpuçlarında rapordaki gerçek bir sayı alanı geçsin. */
+function exampleTest() {
+  const path = Object.entries(doc.data).flatMap(([s, d]) => Object.entries(d.fields).filter(([, f]) => f.type === 'number' || f.type === 'integer').map(([f]) => `${s}.${f}`))[0];
+  return `${path ?? 'Odeme.Tutar'} > 0`;
+}
+function conditionPanel(el) {
+  const list = el.conditions ?? [], out = [heading('Koşullu biçim')];
+  for (const c of list) {
+    const bold = () => c.font?.bold;
+    out.push(h('div', { className: 'card' }, txt('Koşul', () => c.if, v => { if (v.trim()) c.if = v.trim(); }),
+      ...optionalColor('Yazı rengi', c, 'color', '#B3261E'), ...optionalColor('Zemin', c, 'fill', '#FFF2B3'),
+      check('Kalın', bold, v => { if (v) c.font = { ...(el.font ?? defaultsText().font), bold: true }; else delete c.font; }), check('Gizle', () => c.hide, v => set(c, 'hide', v, false)),
+      buttons(['Kaldır', () => edit(() => { list.splice(list.indexOf(c), 1); if (!list.length) delete el.conditions; }), { className: 'danger' }])));
+  }
+  out.push(buttons(['Koşul ekle', () => edit(() => { (el.conditions ??= []).push({ if: exampleTest().replace('>', '<'), color: '#B3261E' }); })]));
+  if (list.length > 1) out.push(h('p', { className: 'hint' }, say('İlk doğru koşul uygulanır.')));
+  return out;
+}
 const buttons = (...list) => h('div', { className: 'buttons' }, ...list.map(([t, onclick, props]) => h('button', { onclick, ...props }, say(t))));
 const pair = (...c) => h('div', { className: 'pair' }, ...c);
 const heading = t => h('h3', {}, say(t));
@@ -552,7 +590,8 @@ function elementPanel(el) {
       pick('Yatay', { left: 'Sola', center: 'Ortaya', right: 'Sağa', justify: 'İki yana' }, () => el.align ?? 'left', v => set(el, 'align', v, 'left')),
       pick('Dikey', { top: 'Üste', middle: 'Ortaya', bottom: 'Alta' }, () => el.valign ?? 'top', v => set(el, 'valign', v, 'top')),
       check('Büyüyebilir', () => el.canGrow, v => set(el, 'canGrow', v, false)), check('Alta kaydır', () => el.wrap !== false, v => set(el, 'wrap', v, true)),
-      color('Renk', () => el.color, v => set(el, 'color', v, '#000000')), ...fontPanel(el, d.font));
+      h('p', { className: 'hint' }, say("Hesap: {if(S.Not >= 50, 'Geçti', 'Kaldı')}")),
+      color('Renk', () => el.color, v => set(el, 'color', v, '#000000')), ...optionalColor('Zemin', el, 'fill', '#F1F5F5'), ...fontPanel(el, d.font), ...conditionPanel(el));
   } else if (el.type === 'image') {
     out.push(pick('Alan', { '': '(dosyadan)', ...fieldPaths(null, 'image') }, () => el.field, v => set(el, 'field', v)),
       ...(el.field ? [] : [buttons([el.asset ? 'Resmi değiştir' : 'Resim seç', () => chooseImage(el)])]),
@@ -569,6 +608,7 @@ function elementPanel(el) {
   const at = (label, i, min) => num(label, () => el.box[i], v => { el.box[i] = v; }, { min });
   out.push(heading('Konum ve boyut (mm)'), pair(at('Sol', 0), at('Üst', 1), at('En', 2, 0.1), at('Boy', 3, 0.1)));
   if (el.type !== 'shape') out.push(...borderPanel(el));
+  out.push(...visiblePanel(el));
   out.push(buttons(['Öne al', () => order(el, 1)], ['Arkaya al', () => order(el, -1)], ['Çoğalt', duplicate], ['Sil', removeSelected, { className: 'danger' }]));
   return out;
 }
@@ -596,7 +636,7 @@ function bandPanel(band) {
     if (band.source) out.push(...groupPanel(band), ...sortPanel(band));
   }
   if (item?.group) out.push(...groupOptions(item.group));
-  out.push(...borderPanel(band), buttons(['Bandı sil', () => edit(() => { item.remove(); selectedBand = null; }), { className: 'danger' }]));
+  out.push(...optionalColor('Zemin', band, 'fill', '#F1F5F5'), ...borderPanel(band), ...visiblePanel(band), buttons(['Bandı sil', () => edit(() => { item.remove(); selectedBand = null; }), { className: 'danger' }]));
   return out;
 }
 const ORDERS = { ascending: 'Artan', descending: 'Azalan', none: 'Sıralama' };
@@ -642,10 +682,62 @@ function reportPanel() {
   out.push(heading('Yazı tipleri'), h('p', { className: 'hint' }, say('Arial, Times New Roman ve Courier New hazır gelir. Başkasını kullanacaksan dosyasını yükle; sayfa kapanana kadar geçerlidir.')),
     buttons(['TTF yükle', () => pickFile('.ttf', guard(async f => { await Engine.addFont(new Uint8Array(await f.arrayBuffer())); status(say('{0} yüklendi.', f.name)); }))]));
   const unused = Object.entries(doc.data).flatMap(([s, d]) => Object.keys(d.fields).map(f => [s, f])), body = JSON.stringify(doc.pages);
-  const removable = Object.fromEntries(unused.filter(([s, f]) => !new RegExp(`[{("]${RegExp.escape ? RegExp.escape(`${s}.${f}`) : `${s}.${f}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[})"]`).test(body)).map(([s, f]) => [`${s}.${f}`, `${s}.${f}`]));
+  const used = (s, f) => new RegExp(`(?<![\\p{L}\\p{N}_.])${`${s}.${f}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'u').test(body);
+  const removable = Object.fromEntries(unused.filter(([s, f]) => !used(s, f)).map(([s, f]) => [`${s}.${f}`, `${s}.${f}`]));
   if (Object.keys(removable).length) out.push(heading('Veri'), pick('Alan sil', { '': 'kullanılmayan…', ...removable }, () => '', v => { const [s, f] = v.split('.'); if (f) delete doc.data[s].fields[f]; }));
   out.push(h('p', { className: 'hint' }, say('Nesneye veya banda tıklayınca ayarları burada çıkar. Shift ile birden çok nesne seçilir, Alt ile ızgara kapanır.')));
   return out;
+}
+
+// ---- otomatik taslak ----------------------------------------------------------
+// Kaydedilmemiş rapor bu tarayıcıda saklanır. Yüklenen veri (kişisel bilgi olabilir) taslağa girmez.
+
+const Drafts = (() => {
+  let opening = null, id = String(Math.random());
+  try { id = sessionStorage.getItem('rapido.tab') ?? id; sessionStorage.setItem('rapido.tab', id); } catch { /* depolama kapalı olabilir */ }
+  const open = () => opening ??= new Promise((ok, no) => {
+    const r = indexedDB.open('rapido', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('drafts', { keyPath: 'id' });
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  const run = async (mode, work) => {
+    const store = (await open()).transaction('drafts', mode).objectStore('drafts');
+    return new Promise((ok, no) => { const r = work(store); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  };
+  return {
+    save: draft => run('readwrite', s => s.put({ ...draft, id })),
+    remove: (key = id) => run('readwrite', s => s.delete(key)),
+    async newest() {
+      const list = (await run('readonly', s => s.getAll())).sort((a, b) => b.time - a.time), old = Date.now() - 30 * 864e5;
+      for (const d of list) if (d.time < old) await this.remove(d.id);
+      return list.find(d => d.time >= old);
+    },
+  };
+})();
+let draftTimer = 0, draftStored = false;
+function keepDraft(dirty) {
+  clearTimeout(draftTimer);
+  if (!dirty && !draftStored) return;
+  draftTimer = setTimeout(() => {
+    draftStored = dirty;
+    (dirty ? Drafts.save({ time: Date.now(), name: fileName || doc.name, report: serialize() }) : Drafts.remove()).catch(() => {});
+  }, dirty ? 800 : 0);
+}
+async function offerDraft() {
+  const draft = await Drafts.newest().catch(() => null);
+  if (!draft) return;
+  const close = () => { $('draft').hidden = true; };
+  $('draftText').textContent = say('Kaydedilmemiş çalışman duruyor: {0} ({1})', draft.name, new Date(draft.time).toLocaleString(language));
+  $('draftRestore').onclick = guard(async () => {
+    if (!confirmLoss()) return;
+    load(draft.report, draft.name.endsWith('.qrpt') ? draft.name : '');
+    fileHandle = null; savedState = '';
+    close(); render();
+    await Drafts.remove(draft.id).catch(() => {});
+    status('Taslak geri yüklendi. Kaydetmeyi unutma.');
+  });
+  $('draftDelete').onclick = guard(async () => { close(); await Drafts.remove(draft.id); });
+  $('draft').hidden = false;
 }
 
 // ---- komutlar ----------------------------------------------------------------
@@ -767,7 +859,7 @@ $('zoomIn').onclick = () => setZoom(zoom + 0.1);
 $('zoomOut').onclick = () => setZoom(zoom - 0.1);
 $('preview').onclick = preview;
 $('closeViewer').onclick = () => $('viewer').close();
-$('loadData').onclick = () => pickFile('.json,application/json', guard(async f => useData(await f.text())));
+$('loadData').onclick = () => pickFile('.xlsx,.csv,.txt,.json', guard(readData));
 addEventListener('beforeunload', e => { if (snapshot() !== savedState) e.preventDefault(); });
 
 addEventListener('keydown', e => {
@@ -808,6 +900,7 @@ translatePage();
 renderPalette();
 load(JSON.stringify(blank()), '');
 status(WELCOME);
+offerDraft();
 
 // Sitedeki "örnekle aç" bağlantısı: ?example
 if (location.protocol.startsWith('http') && new URLSearchParams(location.search).has('example')) guard(async () => {
