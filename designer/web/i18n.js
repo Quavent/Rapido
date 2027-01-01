@@ -14,7 +14,7 @@ const LANGUAGES = {
     'Kaynak ekle': 'Add source', 'Alan ekle': 'Add field', 'seç…': 'select…', 'alan seç…': 'select a field…', 'Sürükle veya çift tıkla': 'Drag or double-click',
     'Henüz alan yok. Veri yükle veya kaynak ekle.': 'No fields yet. Load data or add a source.', 'Veri kaynağı ekle': 'Add data source',
     'Önizleme: yüklenen veri': 'Preview: loaded data', 'Önizleme: otomatik örnek veri': 'Preview: automatic sample data',
-    'Metin': 'Text', 'Resim': 'Image', 'Şekil': 'Shape', 'Barkod': 'Barcode', 'Karekod': 'QR Code',
+    'Metin': 'Text', 'Resim': 'Image', 'Şekil': 'Shape', 'Barkod': 'Barcode', 'Karekod': 'QR Code', 'Tablo': 'Table', 'Matris': 'Matrix',
     'metin': 'text', 'tam sayı': 'integer', 'sayı': 'number', 'evet/hayır': 'yes/no', 'tarih': 'date', 'resim': 'image', 'veri': 'bytes',
     // bantlar
     'Rapor başlığı': 'Report title', 'Sayfa başlığı': 'Page header', 'Sütun başlığı': 'Column header', 'Grup başlığı': 'Group header', 'Veri': 'Data',
@@ -25,7 +25,7 @@ const LANGUAGES = {
     'Sıra': 'Order', 'Artan': 'Ascending', 'Azalan': 'Descending', 'Veri sırası': 'Data order', 'Yeni sayfada': 'New page', 'Başlığı yinele': 'Repeat header',
     'Veriyle birlikte': 'Keep with data', 'Sıralama': 'Sorting', 'Kaldır': 'Remove',
     // nesne özellikleri
-    'Ad': 'Name', 'Tür': 'Type', 'Alan': 'Field', 'İçerik': 'Content', 'Biçim': 'Format', 'Örnek: #,##0.00  ·  dd.MM.yyyy  ·  HH:mm': 'Example: #,##0.00  ·  dd.MM.yyyy  ·  HH:mm',
+    'Ad': 'Name', 'Tür': 'Type', 'Alan': 'Field', 'İçerik': 'Content', 'Biçim': 'Format', 'Örnek: #,##0.00  ·  dd.MM.yyyy  ·  d MMMM yyyy dddd': 'Example: #,##0.00  ·  yyyy-MM-dd  ·  d MMMM yyyy dddd',
     'Yatay': 'Horizontal', 'Dikey': 'Vertical', 'Sola': 'Left', 'Ortaya': 'Center', 'Sağa': 'Right', 'İki yana': 'Justify', 'Üste': 'Top', 'Alta': 'Bottom',
     'Alta kaydır': 'Wrap', 'Renk': 'Color', 'Yazı': 'Font', 'Yazı tipi': 'Family', 'Punto': 'Size (pt)', 'K': 'B', 'İ': 'I', 'A̲': 'U̲',
     'Kalın': 'Bold', 'İtalik': 'Italic', 'Altı çizili': 'Underline', 'Üstü çizili': 'Strikethrough',
@@ -39,9 +39,18 @@ const LANGUAGES = {
     'Aynı genişlik': 'Same width', 'Aynı yükseklik': 'Same height',
     'Zemin': 'Background', 'Görünme koşulu': 'Visible when', 'Koşul': 'Condition', 'Boşsa hep görünür. Örnek: {0}': 'Always visible if empty. Example: {0}',
     'Koşullu biçim': 'Conditional format', 'Yazı rengi': 'Text color', 'Gizle': 'Hide', 'Koşul ekle': 'Add condition', 'İlk doğru koşul uygulanır.': 'The first true condition applies.', "Hesap: {if(S.Not >= 50, 'Geçti', 'Kaldı')}": "Calculate: {if(S.Score >= 50, 'Pass', 'Fail')}",
+    // tablo ve matris
+    'Satır ekle': 'Add row', 'Sütun ekle': 'Add column', 'Satırı sil': 'Delete row', 'Sütunu sil': 'Delete column', 'Tabloda en az bir satır ve sütun kalmalı.': 'A table needs at least one row and one column.',
+    'Ayarlarını değiştirmek için bir hücreye tıkla.': 'Click a cell to change its settings.', 'Hücre: {0}. satır, {1}. sütun': 'Cell: row {0}, column {1}', 'Sütun genişliği': 'Column width', 'Satır yüksekliği': 'Row height',
+    'Satır büyüyebilir': 'Row can grow', 'Sütun birleştir': 'Columns to merge', 'Satır birleştir': 'Rows to merge',
+    'Satır alanları': 'Row fields', 'Sütun alanları': 'Column fields', 'Değerler': 'Values', 'Değer ekle': 'Add value', 'İfade': 'Expression', 'Başlık': 'Title', 'Toplam adı': 'Total label', 'İşlem': 'Function',
+    'Toplam': 'Total', 'Ortalama': 'Average', 'En az': 'Minimum', 'En çok': 'Maximum', 'Adet': 'Count', 'Başlık hücreleri': 'Header cells', 'Değer hücreleri': 'Value cells', 'Toplam hücreleri': 'Total cells',
+    'Toplam adı boşsa o toplam basılmaz. Aya göre gruplamak için ifadeye month(...) yaz.': 'Leave the total label empty to hide that total. To group by month, write month(...) in the expression.',
+    'Satır ve sütunlar PDF basılırken veriden oluşur; sütun genişlikleri içeriğe göre ayarlanır.': 'Rows and columns come from your data when the PDF is created; column widths fit the content.',
+    'Matris için önce veri yükle veya kaynak ekle.': 'Load data or add a source before adding a matrix.', 'Matrisi kaynağı olmayan bir veri bandına, grup bandına, rapor başlığına veya özetine koy.': 'Put the matrix in a data band without a source, a group band, or the report title or summary.',
     // rapor özellikleri
     'Rapor': 'Report', 'Sayfa': 'Page', 'Kâğıt (mm)': 'Paper (mm)', 'A4 dikey': 'A4 portrait', 'A4 yatay': 'A4 landscape', 'A5 dikey': 'A5 portrait', 'A5 yatay': 'A5 landscape',
-    'Kenar boşluğu (mm)': 'Margins (mm)', 'Sayılar': 'Numbers', 'Ayraçlar': 'Separators', 'Yazı tipleri': 'Fonts', 'TTF yükle': 'Load TTF',
+    'Kenar boşluğu (mm)': 'Margins (mm)', 'Sayılar ve tarihler': 'Numbers and dates', 'Ay ve gün adları': 'Month and day names', 'Ayraçlar': 'Separators', 'Yazı tipleri': 'Fonts', 'TTF yükle': 'Load TTF',
     'Arial, Times New Roman ve Courier New hazır gelir. Başkasını kullanacaksan dosyasını yükle; sayfa kapanana kadar geçerlidir.': 'Arial, Times New Roman and Courier New are built in. To use another font, load its file; it stays until you close the page.',
     'Alan sil': 'Delete field', 'kullanılmayan…': 'unused…',
     'Nesneye veya banda tıklayınca ayarları burada çıkar. Shift ile birden çok nesne seçilir, Alt ile ızgara kapanır.': 'Click an object or band to see its settings here. Hold Shift to select several objects, Alt to turn off the grid.',

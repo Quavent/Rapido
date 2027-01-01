@@ -191,3 +191,51 @@ fn english_messages() {
     assert_eq!(all[2], "T1: {S.Ad * 2}: a number was expected, got text");
     for m in &all { assert!(m.is_ascii(), "{m}"); }
 }
+
+fn matrix(extra: Value) -> Value {
+    let mut m = json!({"type": "matrix", "name": "M", "box": [0, 0, 50, 10], "source": "S", "rows": [{"by": "S.No", "total": "Toplam"}], "columns": [{"by": "S.Ad", "total": "Toplam"}], "values": [{"text": "{sum(S.No)}", "width": 20}], "rowHeight": 10});
+    for (k, v) in extra.as_object().unwrap() { m[k] = v.clone(); }
+    m
+}
+fn free_band(elements: Value) -> String { report(json!([{"type": "data", "name": "D", "height": 10, "elements": elements}])) }
+
+#[test]
+fn matrix_flows_over_pages() {
+    let rows = |n: usize| json!({"S": (0..n).map(|i| json!({"No": i, "FirstName": if i % 2 == 0 { "A" } else { "B" }})).collect::<Vec<_>>()}).to_string();
+    let count = |n: usize, extra: Value| { let o = render(&free_band(json!([matrix(extra)])), &rows(n)).unwrap(); assert!(o.warnings.is_empty(), "{:?}", o.warnings); pages(&o.pdf) };
+    // Sayfada 27 satır: 1 başlık + 26; sonda bir de toplam satırı var.
+    assert_eq!(count(25, json!({})), 1);
+    assert_eq!(count(26, json!({})), 2);
+    assert_eq!(count(51, json!({})), 2);
+    assert_eq!(count(52, json!({})), 3);
+    assert_eq!(count(0, json!({})), 1);
+    // 190 mm'ye sığmayan sütunlar altta devam eder: 3 sütun x 100 mm = 3 parça x 11 satır
+    let wide = json!({"values": [{"text": "{sum(S.No)}", "width": 100}], "rows": [{"by": "S.No", "width": 30, "total": "T"}]});
+    assert_eq!(count(6, wide.clone()), 1);
+    assert_eq!(count(9, wide), 2);
+}
+
+#[test]
+fn matrix_cells_see_their_own_rows() {
+    let data = json!({"S": [{"FirstName": "B", "No": 1, "T": "2026-02-01"}, {"FirstName": "A", "No": 2, "T": "2026-01-05"}, {"FirstName": "A", "No": 4, "T": "2026-01-09"}]}).to_string();
+    // Her hücrenin toplamı; beklenmeyen bir değer çıkarsa hata verir.
+    let check = "{if(sum(S.No) = 1 or sum(S.No) = 6 or sum(S.No) = 7, '', number('wrong'))}{if(count(S) <= 3, '', number('wrong'))}";
+    let m = matrix(json!({"rows": [{"by": "S.Ad", "total": "T"}], "columns": [{"by": "month(S.T)", "text": "{text(S.T, 'MMMM')}"}], "values": [{"text": check, "conditions": [{"if": "sum(S.No) > 6", "color": "#FF0000"}]}]}));
+    render(&free_band(json!([m.clone(), {"type": "text", "name": "alt", "box": [0, 12, 50, 6], "text": "alt"}])), &data).unwrap();
+    let mut wrong = m;
+    wrong["values"][0]["text"] = json!("{if(sum(S.No) = 7, '', number('wrong'))}");
+    assert!(fail(&free_band(json!([wrong])), &data).contains("wrong"));
+}
+
+#[test]
+fn table_and_matrix_errors() {
+    let data = r#"{"S":[{"FirstName":"A","No":1}]}"#;
+    let table = |cells: Value| free_band(json!([{"type": "table", "name": "T", "box": [0, 0, 50, 10], "columns": [20, 30], "rows": [{"height": 8, "canGrow": true, "cells": cells}]}]));
+    assert!(render(&table(json!([{"text": "uzun metin ".repeat(30), "colSpan": 2}, {}])), data).unwrap().warnings.is_empty());
+    assert!(render(&table(json!([{"colSpan": 9, "rowSpan": 9}, {}])), data).is_ok());
+    assert!(fail(&table(json!([{}])), data).contains("1. satırda 1 hücre var, 2 olmalı"));
+    assert!(fail(&report(data_band(matrix(json!({})))), data).contains("matris yalnızca"));
+    assert!(fail(&free_band(json!([matrix(json!({"rows": []}))])), data).contains("en az bir satır"));
+    assert!(fail(&free_band(json!([matrix(json!({"rows": [{"by": "1 + 1"}]}))])), data).contains("yalnızca 'S' alanları"));
+    assert!(fail(&free_band(json!([matrix(json!({"source": "X"}))])), data).contains("veri kaynağı tanımlı değil"));
+}

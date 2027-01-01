@@ -63,6 +63,9 @@ textarea { resize: vertical; min-height: 64px; }
 .el svg, .el img { position: absolute; width: 100%; height: 100%; pointer-events: none; }
 .el .note { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-size: 11px; color: var(--muted); background: #eef2f3; overflow: hidden; }
 .el textarea { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; z-index: 5; padding: 0 2px; }
+.el .grid { position: absolute; inset: 0; display: grid; }
+.el .cell { position: relative; overflow: hidden; box-shadow: inset 0 0 0 .5px #d3dadd; }
+.el .cell.active { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
 .handle { position: absolute; width: 9px; height: 9px; margin: -4.5px; background: #fff; border: 1.5px solid var(--accent); border-radius: 2px; z-index: 4; touch-action: none; }
 .guide { position: absolute; background: #d0387b; z-index: 6; pointer-events: none; }
 footer { padding: 5px 14px; min-height: 29px; border-top: 1px solid var(--line); background: #fff; color: var(--muted); }

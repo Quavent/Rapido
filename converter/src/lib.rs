@@ -118,7 +118,7 @@ impl<'a> Converter<'a> {
             }
         }
         let mut doc = json!({
-            "qrpt": "0.1", "name": name, "data": data,
+            "qrpt": "0.1", "name": name, "language": "tr", "data": data,
             // inset: GDI+ metin boşluğu, 1/6 em
             "defaults": { "text": { "font": { "family": "Arial", "size": 10.0 }, "padding": [0, 0.53, 0, 0.53], "inset": 0.1667 } },
             "numbers": separators(",", "."), "pages": pages,
@@ -274,6 +274,12 @@ impl<'a> Converter<'a> {
                 "PictureObject" => list.push(self.picture(c)),
                 "ShapeObject" => list.push(self.shape(c)),
                 "BarcodeObject" => list.push(self.barcode(c)),
+                "TableObject" => list.push(self.table(c)),
+                "MatrixObject" => {
+                    let unsupported = kind == "data" && band.contains_key("source") || !matches!(kind, "data" | "groupHeader" | "groupFooter" | "reportTitle" | "reportSummary");
+                    if unsupported { self.manual(c.attribute("Name").unwrap_or("MatrixObject"), t!("matris bu bantta basılamaz; kaynağı olmayan bir veri bandına taşı", "a matrix cannot be printed in this band; move it to a data band without a source")); }
+                    list.extend(self.matrix(c));
+                }
                 "GroupHeaderBand" | "GroupFooterBand" | "DataBand" if kind == "groupHeader" => {} // groups() okur
                 _ => self.unsupported(c),
             }
@@ -302,7 +308,7 @@ impl<'a> Converter<'a> {
         self.objects += 1;
         let mut n = Node::new(e);
         n.ignore(&["Name"]);
-        for c in elements(e).filter(|c| !(kind == "text" && c.has_tag_name("Highlight"))) { self.manual(&n.name, t!("iç öğe {} çevrilmedi", "inner element {} not converted", c.tag_name().name())); }
+        for c in elements(e).filter(|c| !(kind == "text" && c.has_tag_name("Highlight") || matches!(kind, "table" | "matrix"))) { self.manual(&n.name, t!("iç öğe {} çevrilmedi", "inner element {} not converted", c.tag_name().name())); }
         let rect = ["Left", "Top", "Width", "Height"].map(|k| mm(self.number(&mut n, k).unwrap_or(0.0)));
         if rect[0] < 0.0 || rect[1] < 0.0 { self.info(&n.name, &t!("bandın dışına taşıyor (negatif konum); aynen korundu", "extends outside its band (negative position); kept as it is")); }
         let mut o = Map::new();
@@ -407,6 +413,153 @@ impl<'a> Converter<'a> {
         self.border(&mut n, &mut o, false);
         self.finish(n);
         Value::Object(o)
+    }
+
+    /// Hücrenin görünümü: yazı tipi, renk, zemin, hizalama ve kenarlık.
+    fn style(&mut self, n: &mut Node, o: &mut Map<String, Value>) {
+        if let Some(f) = n.take("Font") {
+            let font = self.font(&f, &n.name);
+            if font != json!({ "family": "Arial", "size": 10.0 }) { o.insert("font".into(), font); }
+        }
+        if let Some(c) = n.take("TextFill.Color") { let c = self.color(&c, &n.name); o.insert("color".into(), c.into()); }
+        self.fill(n, o);
+        if let Some(a) = n.take("HorzAlign") { o.insert("align".into(), a.to_lowercase().into()); }
+        if let Some(a) = n.take("VertAlign") { o.insert("valign".into(), if a == "Center" { "middle".into() } else { a.to_lowercase().into() }); }
+        self.border(n, o, false);
+    }
+
+    fn table(&mut self, e: Xml<'a, 'a>) -> Value {
+        let (mut n, mut o) = self.start(e, "table");
+        n.ignore(&["FixedRows", "FixedColumns"]);
+        if n.take("Border.Lines").is_some_and(|l| l != "None") { self.manual(&n.name, t!("tablonun dış kenarlığı çevrilmedi; hücre kenarlıklarını kullan", "the outer border of the table was not converted; use cell borders")); }
+        n.ignore_prefix("Border.");
+        let mut columns = vec![];
+        for c in elements(e).filter(|c| c.has_tag_name("TableColumn")) {
+            let mut c = Node::new(c);
+            c.ignore(&["Name", "MinWidth", "MaxWidth"]);
+            if c.flag("AutoSize") { self.info(&n.name, &t!("sütun genişliği sabitlendi: {}", "the column width was fixed: {}", c.name)); }
+            columns.push(mm(self.number(&mut c, "Width").unwrap_or(66.15)));
+            self.finish(c);
+        }
+        let mut rows = vec![];
+        for r in elements(e).filter(|r| r.has_tag_name("TableRow")) {
+            let mut row = Node::new(r);
+            row.ignore(&["Name", "MinHeight", "MaxHeight"]);
+            let mut cells = vec![];
+            for c in elements(r) {
+                if !c.has_tag_name("TableCell") { self.unsupported(c); continue; }
+                let mut cell = Node::new(c);
+                let mut o = Map::new();
+                let text = cell.take("Text").unwrap_or_default();
+                if !text.is_empty() { o.insert("text".into(), self.template(&text, &cell.name).into()); }
+                for (key, to) in [("ColSpan", "colSpan"), ("RowSpan", "rowSpan")] { if let Some(v) = self.number(&mut cell, key).filter(|v| *v > 1.0) { o.insert(to.into(), (v as u32).into()); } }
+                self.format(&mut cell, &mut o);
+                self.style(&mut cell, &mut o);
+                let conditions = self.conditions(c, &cell.name, &text);
+                if !conditions.is_empty() { o.insert("conditions".into(), conditions.into()); }
+                for inner in elements(c).filter(|i| !i.has_tag_name("Highlight")) { self.manual(&cell.name, t!("iç öğe {} çevrilmedi", "inner element {} not converted", inner.tag_name().name())); }
+                cell.ignore(&["Name"]);
+                self.finish(cell);
+                cells.push(Value::Object(o));
+            }
+            cells.resize(columns.len(), json!({}));
+            let mut o = json!({ "height": mm(self.number(&mut row, "Height").unwrap_or(18.9)), "cells": cells });
+            if row.flag("AutoSize") { o["canGrow"] = true.into(); }
+            self.finish(row);
+            rows.push(o);
+        }
+        o.insert("columns".into(), columns.into());
+        o.insert("rows".into(), rows.into());
+        self.finish(n);
+        Value::Object(o)
+    }
+
+    fn matrix(&mut self, e: Xml<'a, 'a>) -> Option<Value> {
+        let (mut n, mut o) = self.start(e, "matrix");
+        n.ignore(&["FixedRows", "FixedColumns", "RepeatHeaders", "AutoSize", "Style"]);
+        n.ignore_prefix("Border.");
+        let Some(source) = n.take("DataSource") else { self.manual(&n.name, t!("matrisin veri kaynağı yok, atlandı", "the matrix has no data source, skipped")); return None };
+        let name = n.name.clone();
+        // Tasarım ızgarasındaki hücreler, görünümü ve başlık metinlerini taşır.
+        let grid: Vec<Vec<Xml>> = elements(e).filter(|r| r.has_tag_name("TableRow")).map(|r| elements(r).filter(|c| c.has_tag_name("TableCell")).collect()).collect();
+        let text = |row: usize, col: usize| grid.get(row).and_then(|r| r.get(col)).and_then(|c| c.attribute("Text")).unwrap_or("").to_string();
+        let axis = |tag: &str| child(e, tag).into_iter().flat_map(elements).collect::<Vec<_>>();
+        let (columns, rows, cells) = (axis("MatrixColumns"), axis("MatrixRows"), axis("MatrixCells"));
+        if rows.is_empty() || cells.is_empty() { self.manual(&name, t!("matriste satır alanı ve değer olmalı, atlandı", "a matrix needs a row field and a value, skipped")); return None; }
+        let stacked = cells.len() > 1 && !n.flag("CellsSideBySide");
+        if stacked { self.info(&name, &t!("değerler alt alta yerine yan yana basılır", "values are printed side by side instead of stacked")); }
+        // Tasarımda satır başlıkları, alt alta değerlerde ayrıca değer adı sütunu vardır.
+        let (lead, head) = (rows.len() + stacked as usize, columns.len() + (cells.len() > 1 && !stacked) as usize);
+        let own = |f: &str| f.split('.').next() == Some(source.as_str());
+
+        let column_count = columns.len();
+        o.insert("source".into(), source.clone().into());
+        for (key, list, is_row) in [("rows", rows, true), ("columns", columns, false)] {
+            let mut out = vec![];
+            for (i, h) in list.iter().enumerate() {
+                let mut h = Node::new(*h);
+                h.name = name.clone();
+                let expression = h.take("Expression").unwrap_or_default();
+                let by = expr::translate(&expression, None, &|f| (self.fields.contains(f) && own(f)).then(|| field_name(f)));
+                let Some(by) = by else { self.manual(&name, t!("matris alanı çevrilmedi, matris atlandı: {expression}", "matrix field not converted, matrix skipped: {expression}")); return None };
+                let mut a = Map::new();
+                a.insert("by".into(), by.into());
+                if let Some(s) = h.take("Sort").filter(|s| s != "Ascending") { a.insert("order".into(), s.to_lowercase().into()); }
+                if is_row { let t = text(0, i); if !t.is_empty() { a.insert("title".into(), escape(&t).into()); } }
+                // Başlık hücresinin biçimi, örneğin ay adı.
+                let (r, c) = if is_row { (head.max(1), i) } else { (i, lead) };
+                if let Some(c) = grid.get(r).and_then(|x| x.get(c)) { let mut c = Node::new(*c); c.name = name.clone(); self.format(&mut c, &mut a); a.remove("numbers"); }
+                let total = h.take("Totals").as_deref() != Some("false");
+                if total {
+                    // Toplam başlığı, aynı düzeydeki sonraki dolu hücrededir.
+                    let (from, count) = if is_row { (head.max(1) + 1, grid.len()) } else { (lead + 1, grid.first().map_or(0, Vec::len)) };
+                    let label = (from..count).map(|k| if is_row { text(k, i) } else { text(i, k) }).find(|t| !t.is_empty() && !t.starts_with('['));
+                    a.insert("total".into(), label.filter(|t| t != "Total").unwrap_or_else(|| "Toplam".into()).into());
+                }
+                self.finish(h);
+                out.push(Value::Object(a));
+            }
+            o.insert(key.into(), out.into());
+        }
+        let first = (head.max(1), lead);
+        let mut values = vec![];
+        for (k, c) in cells.iter().enumerate() {
+            let mut c = Node::new(*c);
+            c.name = name.clone();
+            let (expression, function) = (c.take("Expression").unwrap_or_default(), c.take("Function").unwrap_or_else(|| "Sum".into()));
+            let value = expr::translate(&expression, None, &|f| (self.fields.contains(f) && own(f)).then(|| field_name(f)));
+            let Some(value) = value.filter(|_| matches!(function.as_str(), "Sum" | "Min" | "Max" | "Avg" | "Count")) else {
+                self.manual(&name, t!("matris değeri çevrilmedi, matris atlandı: {function} {expression}", "matrix value not converted, matrix skipped: {function} {expression}"));
+                return None;
+            };
+            let mut v = Map::new();
+            v.insert("text".into(), format!("{{{}({value})}}", function.to_lowercase()).into());
+            let cell = grid.get(first.0 + if stacked { k } else { 0 }).and_then(|r| r.get(first.1 + if stacked { 0 } else { k }));
+            if let Some(x) = cell {
+                let mut x = Node::new(*x);
+                x.name = name.clone();
+                self.format(&mut x, &mut v);
+            }
+            if cells.len() > 1 { let t = if stacked { text(first.0 + k, lead - 1) } else { text(head - 1, lead + k) }; v.insert("title".into(), escape(&t).into()); }
+            self.finish(c);
+            values.push(Value::Object(v));
+        }
+        o.insert("values".into(), values.into());
+        let height = |r: usize| elements(e).filter(|x| x.has_tag_name("TableRow")).nth(r).and_then(|x| x.attribute("Height")).and_then(|h| h.parse().ok()).map_or(5.0, mm);
+        o.insert("rowHeight".into(), height(first.0).into());
+        if height(0) != height(first.0) { o.insert("headerHeight".into(), height(0).into()); }
+        let mut look = |at: (usize, usize)| {
+            let mut style = Map::new();
+            if let Some(c) = grid.get(at.0).and_then(|r| r.get(at.1)) { let mut c = Node::new(*c); c.name = name.clone(); self.style(&mut c, &mut style); }
+            style
+        };
+        let (header, cell) = (look((0, if column_count > 0 { lead } else { 0 })), look(first));
+        let mut total = look((grid.len().saturating_sub(1), lead));
+        total.retain(|k, v| cell.get(k) != Some(v)); // yalnızca hücreden farklı olanlar
+        for (key, style) in [("header", header), ("cell", cell), ("total", total)] { if !style.is_empty() { o.insert(key.into(), Value::Object(style)); } }
+        for c in elements(e) { if !matches!(c.tag_name().name(), "MatrixColumns" | "MatrixRows" | "MatrixCells" | "TableColumn" | "TableRow") { self.unsupported(c); } }
+        self.finish(n);
+        Some(Value::Object(o))
     }
 
     fn shape(&mut self, e: Xml<'a, 'a>) -> Value {

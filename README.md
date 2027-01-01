@@ -18,13 +18,14 @@ Design banded reports by drag and drop, bind them to JSON data and get vector PD
 - **Expressions**: `{Line.Price * Line.Quantity}`, `{if(Student.Score >= 50, 'Pass', 'Fail')}`, `{sum(Line.Price * Line.Quantity)}`
 - **Conditional formatting**: color, background, font and visibility by condition
 - **Excel, CSV and JSON data** in the designer
+- **Tables and matrices**: merged cells, and pivot tables with subtotals that flow over pages
 - **Barcodes**: QR Code, Code 128, EAN-13, EAN-8, Code 39, ITF
-- **Number and date formats**: `#,##0.00`, currency, percent, `dd.MM.yyyy`
+- **Number and date formats**: `#,##0.00`, currency, percent, `dd.MM.yyyy`, `d MMMM yyyy dddd`
 - **FastReport .NET import**: converts `.frx` to `.qrpt` and lists everything it could not convert
 - **Open file format**: `.qrpt` is plain JSON with a [JSON Schema](spec/qrpt.schema.json), no embedded code and no connection strings
 - **Use it from code**: Rust library, command line, C ABI, and .NET, Node.js and Python bindings
 
-Not there yet: tables/matrix, charts, Excel/Word export, and a Java package.
+Not there yet: charts, Excel/Word export, and a Java package.
 
 ## Try the designer
 
@@ -89,7 +90,7 @@ cd converter
 cargo run --release -- path/to/reports output-folder
 ```
 
-Common expressions, highlights and conditional totals are converted. Scripts, matrix objects and expressions Rapido does not know are listed so you can fix them by hand.
+Common expressions, highlights and conditional totals are converted. Tables and matrices too. Scripts and expressions Rapido does not know are listed so you can fix them by hand.
 
 ## Project layout
 

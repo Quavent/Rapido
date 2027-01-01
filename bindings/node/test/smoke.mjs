@@ -24,8 +24,8 @@ const own = new Report({ qrpt: '0.1', name: 'x', data: { S: { fields: { T: { typ
   pages: [{ name: 'p', size: [100, 100], margins: [5, 5, 5, 5], bands: [{ type: 'data', name: 'd', height: 20, source: 'S', elements: [
     { type: 'text', name: 't', box: [0, 0, 90, 8], text: check }, { type: 'image', name: 'i', box: [0, 10, 5, 5], fit: 'contain', field: 'S.I' }] }] }] });
 await own.setData('S', [{ T: new Date(2026, 5, 7, 9, 30), B: 12345678901234567890n, I: png }]).toPdf();
-const { report: converted, issues } = await convertFrx('<Report><ReportPage Name="P"><DataBand Name="D"><MatrixObject Name="M"/></DataBand></ReportPage></Report>', 'test');
+const { report: converted, issues } = await convertFrx('<Report><ReportPage Name="P"><DataBand Name="D"><RichObject Name="M"/></DataBand></ReportPage></Report>', 'test');
 assert.equal(converted.name, 'test');
-assert.ok(issues.some(i => i.manual && i.text === 'M: MatrixObject is not supported'));
+assert.ok(issues.some(i => i.manual && i.text === 'M: RichObject is not supported'));
 await assert.rejects(addFont(new Uint8Array([1, 2, 3])));
 console.log('npm package works', process.version, process.platform, process.arch);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Bantları sayfalara yerleştirir. Ölçüler mm, başlangıç sayfanın sol üstü.
 use crate::lang::t;
-use crate::{barcode::{self, Symbol}, data::{Data, Scope}, font::Fonts, model::*, picture::{Picture, Pictures}};
+use crate::{grid::Grid, barcode::{self, Symbol}, data::{Data, Scope}, font::Fonts, model::*, picture::{Picture, Pictures}};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{collections::HashMap, ops::Range};
 
@@ -35,7 +35,47 @@ pub struct Layout<'a> {
 }
 
 /// Yüksekliği hesaplanmış, henüz konumu belli olmayan bant.
-struct Block { ops: Vec<Op>, height: f64 }
+struct Block<'a> { ops: Vec<Op>, height: f64, parts: Vec<Part<'a>> }
+
+/// Matris içeren bandın parçaları; sayfa sonunda bölünebilir.
+enum Part<'a> { Fixed { ops: Vec<Op>, height: f64, ink: f64 }, Grid { grid: Grid<'a>, x: f64 } }
+
+/// Bir metnin görünümü.
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    pub name: &'a str,
+    pub font: &'a Font,
+    pub color: Option<&'a str>,
+    pub fill: Option<&'a str>,
+    pub align: Align,
+    pub valign: Valign,
+    pub border: Option<&'a Border>,
+    pub wrap: bool,
+    pub grow: bool,
+    pub shrink: bool,
+}
+
+impl<'a> Look<'a> {
+    fn of_text(t: &'a Text, font: &'a Font) -> Self {
+        Self { name: &t.name, font: t.font.as_ref().unwrap_or(font), color: t.color.as_deref(), fill: t.fill.as_deref(), align: t.align, valign: t.valign, border: t.border.as_ref(), wrap: t.wrap, grow: t.can_grow, shrink: t.can_shrink }
+    }
+    pub fn of_cell(name: &'a str, c: &'a Cell, font: &'a Font) -> Self {
+        Self { name, font: c.font.as_ref().unwrap_or(font), color: c.color.as_deref(), fill: c.fill.as_deref(), align: c.align, valign: c.valign, border: c.border.as_ref(), wrap: true, grow: false, shrink: false }
+    }
+    /// `s`'de verilmeyen ayarlar `base`'den gelir.
+    pub fn of_style(name: &'a str, s: &'a Style, base: Option<&'a Style>, font: &'a Font) -> Self {
+        Self {
+            name,
+            font: s.font.as_ref().or(base.and_then(|b| b.font.as_ref())).unwrap_or(font),
+            color: s.color.as_deref().or(base.and_then(|b| b.color.as_deref())),
+            fill: s.fill.as_deref().or(base.and_then(|b| b.fill.as_deref())),
+            align: s.align.or(base.and_then(|b| b.align)).unwrap_or_default(),
+            valign: s.valign.or(base.and_then(|b| b.valign)).unwrap_or(Valign::Middle),
+            border: s.border.as_ref().or(base.and_then(|b| b.border.as_ref())),
+            wrap: true, grow: false, shrink: false,
+        }
+    }
+}
 
 impl<'a> Layout<'a> {
     pub fn run(&mut self) -> Result<(), String> {
@@ -62,6 +102,7 @@ impl<'a> Layout<'a> {
 
     /// Veri bandını gruplarıyla birlikte basar.
     fn rows(&mut self, page: &'a Page, band: &'a Band, width: f64, mut y: f64) -> Result<f64, String> {
+        if band.source.is_none() { return self.print(page, band, width / band.columns as f64, y, Scope::None); }
         let count = match &band.source { Some(s) => self.data.count(s)?, None => 1 };
         let cell = width / band.columns as f64;
         let at = |l: &mut Self, row: usize| if let Some(s) = &band.source { l.data.current.insert(s.clone(), row); };
@@ -123,13 +164,51 @@ impl<'a> Layout<'a> {
 
     fn print(&mut self, page: &'a Page, band: &'a Band, width: f64, y: f64, scope: Scope) -> Result<f64, String> {
         let block = self.build(band, width, scope)?;
+        if !block.parts.is_empty() { return self.flow(page, band, width, block.parts, y); }
         let height = block.height;
         let y = self.room(page, width, y, height, &band.name)?;
         self.place(block, page.margins[3], y);
         Ok(y + height)
     }
 
-    fn build(&mut self, band: &'a Band, width: f64, scope: Scope) -> Result<Block, String> {
+    /// Matrisli bandı parça parça basar; matris satır satır sonraki sayfalara geçer.
+    fn flow(&mut self, page: &'a Page, band: &'a Band, full: f64, parts: Vec<Part<'a>>, mut y: f64) -> Result<f64, String> {
+        let (left, width) = (page.margins[3], page.size[0] - page.margins[1] - page.margins[3]);
+        if band.fill.is_some() || band.border.is_some() { self.warn(t!("{}: matris içeren bandın zemini ve kenarlığı basılmaz", "{}: the background and border of a band with a matrix are not printed", band.name)); }
+        for part in parts {
+            match part {
+                Part::Fixed { ops, height, ink } => {
+                    y = self.room(page, width, y, ink, &band.name)?;
+                    self.place(Block { ops, height, parts: vec![] }, left, y);
+                    y += height;
+                }
+                Part::Grid { grid, x } => {
+                    let (head, count) = (grid.head_height(), grid.rows.len() - grid.head);
+                    for (i, cols) in grid.chunks(full - x).into_iter().enumerate() {
+                        if i > 0 { y += 3.0; }
+                        let first = grid.rows.get(grid.head).copied().unwrap_or(0.0);
+                        y = self.room(page, width, y, head + first, &band.name)?;
+                        let mut from = 0;
+                        loop {
+                            let (mut to, mut height) = (from, head);
+                            while to < count && (to == from || y + height + grid.rows[grid.head + to] <= self.bottom(page) + EPS) { height += grid.rows[grid.head + to]; to += 1; }
+                            let mut ops = vec![];
+                            let used = grid.draw(self, &cols, from..to, x, 0.0, &mut ops)?;
+                            self.place(Block { ops, height: used, parts: vec![] }, left, y);
+                            y += used;
+                            from = to;
+                            if from >= count { break; }
+                            self.finish(page, width)?;
+                            y = self.start(page, width, false)?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(y)
+    }
+
+    fn build(&mut self, band: &'a Band, width: f64, scope: Scope) -> Result<Block<'a>, String> {
         self.data.scope = scope;
         self.band(band, width)
     }
@@ -152,6 +231,12 @@ impl<'a> Layout<'a> {
             if kind == BandKind::ReportTitle && !first { continue; }
             for band in page.bands.iter().filter(|b| b.kind == kind) {
                 let block = self.build(band, width, if kind == BandKind::ReportTitle { Scope::All } else { Scope::None })?;
+                if !block.parts.is_empty() {
+                    let sheets = self.sheets.len();
+                    y = self.flow(page, band, width, block.parts, y)?;
+                    if self.sheets.len() > sheets { return Ok(y); } // yeni sayfanın başlıkları basıldı bile
+                    continue;
+                }
                 let height = block.height;
                 self.place(block, page.margins[3], y);
                 y += height;
@@ -159,6 +244,7 @@ impl<'a> Layout<'a> {
         }
         for (_, band, scope) in self.active.clone() {
             let block = self.build(band, width, scope)?;
+            if !block.parts.is_empty() { return Err(t!("{}: matris içeren grup başlığı yinelenemez", "{}: a group header with a matrix cannot be repeated", band.name)); }
             let height = block.height;
             self.place(block, page.margins[3], y);
             y += height;
@@ -186,7 +272,7 @@ impl<'a> Layout<'a> {
 
     fn warn(&mut self, w: String) { if !self.warnings.contains(&w) { self.warnings.push(w); } }
 
-    fn place(&mut self, block: Block, dx: f64, dy: f64) {
+    fn place(&mut self, block: Block<'a>, dx: f64, dy: f64) {
         let sheet = self.sheets.last_mut().unwrap();
         for mut op in block.ops {
             let shift = |r: &mut Box4| { r[0] += dx; r[1] += dy; };
@@ -201,22 +287,37 @@ impl<'a> Layout<'a> {
         }
     }
 
-    fn band(&mut self, band: &'a Band, width: f64) -> Result<Block, String> {
-        if !self.visible(&band.visible).map_err(|m| format!("{}: {m}", band.name))? { return Ok(Block { ops: vec![], height: 0.0 }); }
+    fn band(&mut self, band: &'a Band, width: f64) -> Result<Block<'a>, String> {
+        if !self.visible(&band.visible).map_err(|m| format!("{}: {m}", band.name))? { return Ok(Block { ops: vec![], height: 0.0, parts: vec![] }); }
         // Büyüyen veya küçülen nesnenin altındakiler onunla birlikte kayar.
         let mut changes: Vec<(f64, f64)> = vec![];
-        let mut order: Vec<(usize, &Element)> = band.elements.iter().enumerate().collect();
-        let rect_of = |e: &Element| match e { Element::Text(t) => t.rect, Element::Image(i) => i.rect, Element::Shape(s) => s.rect, Element::Barcode(b) => b.rect };
+        let mut order: Vec<(usize, &'a Element)> = band.elements.iter().enumerate().collect();
+        let rect_of = |e: &Element| match e { Element::Text(t) => t.rect, Element::Image(i) => i.rect, Element::Shape(s) => s.rect, Element::Barcode(b) => b.rect, Element::Table(t) => t.rect, Element::Matrix(m) => m.rect };
         order.sort_by(|a, b| rect_of(a.1)[1].total_cmp(&rect_of(b.1)[1]));
         let mut drawn: Vec<(usize, Vec<Op>)> = vec![];
         let mut content: f64 = 0.0;
+        // Matrisin altındaki nesneler ondan sonra basılır. `base`: son matrisin tasarımdaki alt kenarı.
+        let (mut parts, mut base) = (vec![], 0.0);
+        let allowed = match band.kind { BandKind::Data => band.source.is_none(), BandKind::ReportTitle | BandKind::GroupHeader | BandKind::GroupFooter | BandKind::ReportSummary => true, _ => false };
+        let collect = |drawn: &mut Vec<(usize, Vec<Op>)>| { drawn.sort_by_key(|d| d.0); std::mem::take(drawn).into_iter().flat_map(|d| d.1).collect::<Vec<Op>>() };
         for (i, e) in order {
             let (name, visible) = match e {
                 Element::Text(t) => (&t.name, &t.visible), Element::Image(p) => (&p.name, &p.visible),
                 Element::Shape(s) => (&s.name, &s.visible), Element::Barcode(b) => (&b.name, &b.visible),
+                Element::Table(t) => (&t.name, &t.visible), Element::Matrix(m) => (&m.name, &m.visible),
             };
             if !self.visible(visible).map_err(|m| format!("{name}: {m}"))? { continue; }
             let mut rect = rect_of(e);
+            if let Element::Matrix(m) = e {
+                if !allowed { return Err(t!("{name}: matris yalnızca kaynağı olmayan veri bandında, grup bantlarında, rapor başlığında ve özetinde basılabilir", "{name}: a matrix can only be in a data band without a source, in group bands, or in the report title or summary")); }
+                let grid = self.matrix(m).map_err(|e| format!("{name}: {e}"))?;
+                parts.push(Part::Fixed { ops: collect(&mut drawn), height: (rect[1] - base).max(0.0), ink: 0.0 });
+                parts.push(Part::Grid { grid, x: rect[0] });
+                (base, content) = (rect[1] + rect[3], 0.0);
+                changes.clear();
+                continue;
+            }
+            rect[1] -= base;
             let original = rect;
             rect[1] += changes.iter().filter(|(bottom, _)| *bottom <= original[1] + EPS).map(|c| c.1).fold(0.0, |a: f64, b| if b.abs() > a.abs() { b } else { a });
             let mut ops = vec![];
@@ -224,6 +325,8 @@ impl<'a> Layout<'a> {
                 Element::Text(t) => self.text(t, &mut rect, &mut ops).map_err(|m| format!("{}: {m}", t.name))?,
                 Element::Image(p) => self.image(p, &mut rect, &mut ops).map_err(|m| format!("{}: {m}", p.name))?,
                 Element::Barcode(b) => self.barcode(b, &mut rect, &mut ops).map_err(|m| format!("{}: {m}", b.name))?,
+                Element::Table(t) => self.table(t, &mut rect, &mut ops).map_err(|m| format!("{}: {m}", t.name))?,
+                Element::Matrix(_) => unreachable!(),
                 Element::Shape(s) => ops.push(Op::Shape { kind: s.shape, rect, width: s.stroke.width, color: color(&s.stroke.color)? }),
             }
             let moved = rect[1] + rect[3] - original[1] - original[3];
@@ -231,36 +334,63 @@ impl<'a> Layout<'a> {
             content = content.max(rect[1] + rect[3]);
             drawn.push((i, ops));
         }
-        drawn.sort_by_key(|d| d.0); // çizim sırası dosyadaki sıradır
-        let mut ops: Vec<Op> = drawn.into_iter().flat_map(|d| d.1).collect();
+        let mut ops = collect(&mut drawn); // çizim sırası dosyadaki sıradır
+        if !parts.is_empty() {
+            parts.push(Part::Fixed { ops, height: content.max(if band.can_shrink { 0.0 } else { band.height - base }), ink: content });
+            return Ok(Block { ops: vec![], height: 0.0, parts });
+        }
         let height = if band.can_grow && content > band.height || band.can_shrink && content < band.height { content } else { band.height };
         if let Some(f) = &band.fill { ops.insert(0, Op::Bars { rects: vec![[0.0, 0.0, width, height]], color: color(f)? }); }
         if let Some(b) = &band.border { border(b, [0.0, 0.0, width, height], &mut ops)?; }
-        Ok(Block { ops, height })
+        Ok(Block { ops, height, parts })
     }
 
     fn visible(&self, test: &Option<String>) -> Result<bool, String> { test.as_ref().map_or(Ok(true), |t| self.data.test(t)) }
 
-    fn text(&mut self, t: &Text, rect: &mut Box4, ops: &mut Vec<Op>) -> Result<(), String> {
-        let defaults = &self.report.defaults.text;
-        let mut rule = None;
-        for c in &t.conditions { if self.data.test(&c.test)? { rule = Some(c); break; } }
-        if rule.is_some_and(|c| c.hide) { return Ok(()); }
-        let font = rule.and_then(|c| c.font.as_ref()).or(t.font.as_ref()).unwrap_or(&defaults.font);
-        let [top, right, bottom, left] = defaults.padding;
+    fn text(&mut self, t: &'a Text, rect: &mut Box4, ops: &mut Vec<Op>) -> Result<(), String> {
+        let Some(look) = self.rule(Look::of_text(t, &self.report.defaults.text.font), &t.conditions)? else { return Ok(()) };
         let text = self.data.fill(&t.text, t.format.as_deref(), t.numbers.as_ref().unwrap_or(&self.report.numbers))?;
+        self.draw(&text, look, rect, ops)
+    }
+
+    /// İlk doğru koşulun görünümünü uygular; koşul gizliyorsa None.
+    pub fn rule(&self, look: Look<'a>, conditions: &'a [Condition]) -> Result<Option<Look<'a>>, String> {
+        for c in conditions {
+            if !self.data.test(&c.test)? { continue; }
+            if c.hide { return Ok(None); }
+            return Ok(Some(Look { font: c.font.as_ref().unwrap_or(look.font), color: c.color.as_deref().or(look.color), fill: c.fill.as_deref().or(look.fill), ..look }));
+        }
+        Ok(Some(look))
+    }
+
+    /// Metnin istediği genişlik ve yükseklik, boşluklar dahil. `width` verilirse satırlara bölünür.
+    pub fn measure(&mut self, text: &str, look: &Look, width: Option<f64>) -> Result<(f64, f64), String> {
+        let defaults = &self.report.defaults.text;
+        let id = self.fonts.get(look.font, &mut self.warnings)?;
+        self.fonts.list[id].learn(text);
+        let loaded = &self.fonts.list[id];
+        let em = look.font.size / PT;
+        let side = defaults.padding[1] + defaults.padding[3] + 2.0 * defaults.inset * em;
+        let lines = loaded.lines(text, width.map(|w| (w - side + EPS) / em));
+        Ok((lines.iter().map(|l| loaded.width(&l.0) * em).fold(0.0, f64::max) + side + 2.0 * EPS, lines.len() as f64 * loaded.line * em + defaults.padding[0] + defaults.padding[2]))
+    }
+
+    pub fn draw(&mut self, text: &str, t: Look<'a>, rect: &mut Box4, ops: &mut Vec<Op>) -> Result<(), String> {
+        let defaults = &self.report.defaults.text;
+        let font = t.font;
+        let [top, right, bottom, left] = defaults.padding;
         let id = self.fonts.get(font, &mut self.warnings)?;
-        let missing = self.fonts.list[id].learn(&text);
+        let missing = self.fonts.list[id].learn(text);
         if !missing.is_empty() { self.warn(t!("{}: '{}' yazı tipinde bulunmayan karakter: {}", "{}: characters missing from font '{}': {}", t.name, font.family, missing.iter().collect::<String>())); }
         let loaded = &self.fonts.list[id];
         let em = font.size / PT; // 1 em, mm
         let (left, right) = (left + defaults.inset * em, right + defaults.inset * em);
         let inner = rect[2] - left - right;
-        let lines = loaded.lines(&text, t.wrap.then_some((inner + EPS) / em));
+        let lines = loaded.lines(text, t.wrap.then_some((inner + EPS) / em));
         let step = loaded.line * em;
         let needed = if text.is_empty() { 0.0 } else { step * lines.len() as f64 };
         let full = needed + top + bottom;
-        if t.can_grow && full > rect[3] || t.can_shrink && full < rect[3] { rect[3] = full; }
+        if t.grow && full > rect[3] || t.shrink && full < rect[3] { rect[3] = full; }
 
         let free = rect[3] - top - bottom - needed;
         let widest = lines.iter().map(|l| loaded.width(&l.0) * em).fold(0.0, f64::max);
@@ -270,8 +400,8 @@ impl<'a> Layout<'a> {
         let ink = if visible == 0 { 0.0 } else { step * (visible - 1) as f64 + 0.94 * em };
         let lost = ink > rect[3] - top - bottom + 0.3 || widest > inner + 2.0 * EPS;
         let y = rect[1] + top + match t.valign { Valign::Top => 0.0, Valign::Middle => free / 2.0, Valign::Bottom => free };
-        if let Some(f) = rule.and_then(|c| c.fill.as_ref()).or(t.fill.as_ref()) { ops.push(Op::Bars { rects: vec![*rect], color: color(f)? }); }
-        let fill = rule.and_then(|c| c.color.as_deref()).or(t.color.as_deref()).map_or(Ok([0.0; 3]), color)?;
+        if let Some(f) = t.fill { ops.push(Op::Bars { rects: vec![*rect], color: color(f)? }); }
+        let fill = t.color.map_or(Ok([0.0; 3]), color)?;
         let clip = over.then_some(*rect);
         let ascent = loaded.ascent * em;
         for (i, (line, last)) in lines.iter().enumerate() {
@@ -295,7 +425,7 @@ impl<'a> Layout<'a> {
                 if on { ops.push(Op::Line { from: [x, baseline + dy * em], to: [end, baseline + dy * em], width: 0.06 * em, color: fill }); }
             }
         }
-        if let Some(b) = &t.border { border(b, *rect, ops)?; }
+        if let Some(b) = t.border { border(b, *rect, ops)?; }
         if lost { self.warn(t!("{}: metin kutuya sığmadı, taşan kısmı kesildi", "{}: the text did not fit its box and was cut off", t.name)); }
         Ok(())
     }

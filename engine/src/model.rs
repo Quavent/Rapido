@@ -16,6 +16,9 @@ pub struct Report {
     /// Sayılardaki ayraçlar.
     #[serde(default)]
     pub numbers: Numbers,
+    /// Tarihlerdeki ay ve gün adlarının dili.
+    #[serde(default)]
+    pub language: Names,
     pub pages: Vec<Page>,
     #[serde(default)]
     pub assets: BTreeMap<String, Asset>,
@@ -38,6 +41,10 @@ pub struct Field {
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum FieldKind { String, Integer, Number, Boolean, Datetime, Image, Bytes }
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Names { #[default] En, Tr }
 
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -185,7 +192,7 @@ pub struct Stroke {
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
-pub enum Element { Text(Text), Image(Image), Shape(Shape), Barcode(Barcode) }
+pub enum Element { Text(Text), Image(Image), Shape(Shape), Barcode(Barcode), Table(Table), Matrix(Box<Matrix>) }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -296,5 +303,117 @@ pub struct Barcode {
     pub show_text: bool,
     pub font: Option<Font>,
     pub color: Option<String>,
+    pub border: Option<Border>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Table {
+    pub name: String,
+    #[serde(rename = "box")]
+    pub rect: Box4,
+    pub visible: Option<String>,
+    /// Sütun genişlikleri, mm.
+    pub columns: Vec<f64>,
+    pub rows: Vec<TableRow>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TableRow {
+    pub height: f64,
+    #[serde(default)]
+    pub can_grow: bool,
+    /// Her sütun için bir hücre; birleşik hücrenin altında kalanlar basılmaz.
+    pub cells: Vec<Cell>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Cell {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default = "one")]
+    pub col_span: usize,
+    #[serde(default = "one")]
+    pub row_span: usize,
+    pub format: Option<String>,
+    pub numbers: Option<Numbers>,
+    pub font: Option<Font>,
+    pub color: Option<String>,
+    pub fill: Option<String>,
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
+    #[serde(default)]
+    pub align: Align,
+    #[serde(default)]
+    pub valign: Valign,
+    pub border: Option<Border>,
+}
+
+/// Satır ve sütunları veriden oluşan özet tablo.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Matrix {
+    pub name: String,
+    #[serde(rename = "box")]
+    pub rect: Box4,
+    pub visible: Option<String>,
+    pub source: String,
+    pub rows: Vec<Axis>,
+    #[serde(default)]
+    pub columns: Vec<Axis>,
+    pub values: Vec<MatrixValue>,
+    #[serde(default = "six")]
+    pub row_height: f64,
+    pub header_height: Option<f64>,
+    #[serde(default)]
+    pub header: Style,
+    #[serde(default)]
+    pub cell: Style,
+    /// Toplam hücreleri; verilmeyen ayarlar `header` veya `cell`'den gelir.
+    #[serde(default)]
+    pub total: Style,
+}
+fn six() -> f64 { 6.0 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Axis {
+    /// Gruplanan alan veya ifade.
+    pub by: String,
+    #[serde(default)]
+    pub order: Order,
+    /// Satır alanının sol üst köşedeki adı.
+    pub title: Option<String>,
+    /// Başlıkta değerin yerine basılacak metin.
+    pub text: Option<String>,
+    pub format: Option<String>,
+    /// Yalnızca satır alanlarında; verilmezse içeriğe göre.
+    pub width: Option<f64>,
+    /// Toplamın başlığı; verilmezse toplam basılmaz.
+    pub total: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MatrixValue {
+    pub text: String,
+    pub title: Option<String>,
+    pub format: Option<String>,
+    pub numbers: Option<Numbers>,
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Style {
+    pub font: Option<Font>,
+    pub color: Option<String>,
+    pub fill: Option<String>,
+    pub align: Option<Align>,
+    pub valign: Option<Valign>,
     pub border: Option<Border>,
 }

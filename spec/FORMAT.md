@@ -14,6 +14,17 @@ UTF-8 JSON. Kesin kurallar: [qrpt.schema.json](qrpt.schema.json).
 - **Sayfa bantlarındaki alanlar:** bant basılırken etkin olan satırdan okunur; ilk sayfada bu ilk satırdır.
 - **Resim:** `field` veriden, `asset` dosyanın içinden gelir. `fit: auto`, resmi doğal boyutunda basar ve `maxWidth`/`maxHeight` ile sınırlar.
 - **Güvenlik:** dosyada çalıştırılabilir kod ve veritabanı bağlantısı bulunmaz. Veriyi uygulama verir.
+- **Tarih adları:** `MMMM` ay, `MMM` kısa ay, `dddd` gün, `ddd` kısa gün; dilini raporun `language` alanı (`en` veya `tr`) belirler. Örnek: `d MMMM yyyy dddd` → `7 Haziran 2026 Pazar`. Tırnak içi olduğu gibi basılır: `d MMMM 'saat' HH:mm`.
+
+## Tablo ve matris
+
+- **`table`:** `columns` sütun genişlikleri, `rows` satırlar. Her satırda sütun sayısı kadar hücre bulunur; `colSpan`/`rowSpan` ile birleşen hücrenin altında kalanlar basılmaz. Hücre, metin nesnesinin görünüm ayarlarını alır. `canGrow` satırı metne göre büyütür.
+- **`matrix`:** satır ve sütunları `source`'taki veriden oluşan özet tablo. `rows` ve `columns` gruplanan alanlar (dıştan içe), `values` her kesişimde basılan metinlerdir.
+  - `by` alan veya ifade olabilir: `month(Odeme.Tarih)`. `text` başlıkta değerin yerine basılır: `{text(Odeme.Tarih, 'MMMM')}`.
+  - `total` o düzeyin toplamının başlığıdır; verilmezse toplam basılmaz.
+  - Değerlerdeki `sum`, `avg`, `min`, `max`, `count` yalnızca o hücrenin satırlarını kapsar. Verisi olmayan hücre boş kalır.
+  - Genişlik verilmezse sütun içeriğe göre ayarlanır. Sayfaya sığmayan satırlar, başlık yinelenerek sonraki sayfaya; sığmayan sütunlar alta geçer.
+  - Kaynağı olmayan veri bandında, grup bantlarında, rapor başlığında ve özetinde kullanılabilir.
 
 ## İfadeler
 

@@ -14,6 +14,7 @@
         "properties": {
           "type": { "enum": ["string", "integer", "number", "boolean", "datetime", "image", "bytes"] },
           "source": { "type": "string" } } } } } } },
+    "language": { "enum": ["en", "tr"] },
     "numbers": { "$ref": "#/$defs/numbers" },
     "defaults": { "type": "object", "additionalProperties": false, "properties": {
       "text": { "type": "object", "additionalProperties": false, "properties": {
@@ -57,7 +58,7 @@
       "fill": { "$ref": "#/$defs/color" }, "visible": { "type": "string" },
       "border": { "$ref": "#/$defs/border" },
       "elements": { "type": "array", "items": { "oneOf": [
-        { "$ref": "#/$defs/text" }, { "$ref": "#/$defs/image" }, { "$ref": "#/$defs/shape" }, { "$ref": "#/$defs/barcode" } ] } } } },
+        { "$ref": "#/$defs/text" }, { "$ref": "#/$defs/image" }, { "$ref": "#/$defs/shape" }, { "$ref": "#/$defs/barcode" }, { "$ref": "#/$defs/table" }, { "$ref": "#/$defs/matrix" } ] } } } },
     "text": { "type": "object", "required": ["type", "name", "box", "text"], "additionalProperties": false, "properties": {
       "type": { "const": "text" }, "name": { "type": "string" }, "visible": { "type": "string" }, "fill": { "$ref": "#/$defs/color" },
       "conditions": { "type": "array", "items": { "$ref": "#/$defs/condition" } }, "box": { "$ref": "#/$defs/four" },
@@ -76,6 +77,29 @@
       "kind": { "enum": ["qr", "code128", "ean13", "ean8", "code39", "itf"] }, "text": { "type": "string" },
       "ecc": { "enum": ["L", "M", "Q", "H"] }, "module": { "type": "number", "exclusiveMinimum": 0 }, "showText": { "type": "boolean" },
       "font": { "$ref": "#/$defs/font" }, "color": { "$ref": "#/$defs/color" }, "border": { "$ref": "#/$defs/border" } } },
+    "cell": { "type": "object", "additionalProperties": false, "properties": {
+      "text": { "type": "string" }, "colSpan": { "type": "integer", "minimum": 1 }, "rowSpan": { "type": "integer", "minimum": 1 }, "format": { "type": "string" }, "numbers": { "$ref": "#/$defs/numbers" },
+      "font": { "$ref": "#/$defs/font" }, "color": { "$ref": "#/$defs/color" }, "fill": { "$ref": "#/$defs/color" }, "conditions": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
+      "align": { "enum": ["left", "center", "right", "justify"] }, "valign": { "enum": ["top", "middle", "bottom"] }, "border": { "$ref": "#/$defs/border" } } },
+    "table": { "type": "object", "required": ["type", "name", "box", "columns", "rows"], "additionalProperties": false, "properties": {
+      "type": { "const": "table" }, "name": { "type": "string" }, "visible": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
+      "columns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 1 },
+      "rows": { "type": "array", "items": { "type": "object", "required": ["height", "cells"], "additionalProperties": false, "properties": {
+        "height": { "type": "number", "minimum": 0 }, "canGrow": { "type": "boolean" }, "cells": { "type": "array", "items": { "$ref": "#/$defs/cell" } } } } } } },
+    "style": { "type": "object", "additionalProperties": false, "properties": {
+      "font": { "$ref": "#/$defs/font" }, "color": { "$ref": "#/$defs/color" }, "fill": { "$ref": "#/$defs/color" },
+      "align": { "enum": ["left", "center", "right", "justify"] }, "valign": { "enum": ["top", "middle", "bottom"] }, "border": { "$ref": "#/$defs/border" } } },
+    "axis": { "type": "object", "required": ["by"], "additionalProperties": false, "properties": {
+      "by": { "type": "string" }, "order": { "enum": ["ascending", "descending", "none"] }, "title": { "type": "string" }, "text": { "type": "string" },
+      "format": { "type": "string" }, "width": { "type": "number", "exclusiveMinimum": 0 }, "total": { "type": "string" } } },
+    "matrix": { "type": "object", "required": ["type", "name", "box", "source", "rows", "values"], "additionalProperties": false, "properties": {
+      "type": { "const": "matrix" }, "name": { "type": "string" }, "visible": { "type": "string" }, "box": { "$ref": "#/$defs/four" }, "source": { "type": "string" },
+      "rows": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/axis" } }, "columns": { "type": "array", "items": { "$ref": "#/$defs/axis" } },
+      "values": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["text"], "additionalProperties": false, "properties": {
+        "text": { "type": "string" }, "title": { "type": "string" }, "format": { "type": "string" }, "numbers": { "$ref": "#/$defs/numbers" },
+        "width": { "type": "number", "exclusiveMinimum": 0 }, "conditions": { "type": "array", "items": { "$ref": "#/$defs/condition" } } } } },
+      "rowHeight": { "type": "number", "exclusiveMinimum": 0 }, "headerHeight": { "type": "number", "exclusiveMinimum": 0 },
+      "header": { "$ref": "#/$defs/style" }, "cell": { "$ref": "#/$defs/style" }, "total": { "$ref": "#/$defs/style" } } },
     "shape": { "type": "object", "required": ["type", "name", "box", "shape", "stroke"], "additionalProperties": false, "properties": {
       "type": { "const": "shape" }, "name": { "type": "string" }, "visible": { "type": "string" }, "box": { "$ref": "#/$defs/four" },
       "shape": { "enum": ["rectangle", "ellipse"] },

@@ -7,6 +7,7 @@ mod data;
 mod expr;
 mod ffi;
 mod font;
+mod grid;
 mod lang;
 mod layout;
 mod model;

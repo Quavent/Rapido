@@ -90,9 +90,13 @@ fn standard(f: &str) -> Option<String> {
         "T" => "HH:mm:ss",
         "g" => "d.MM.yyyy HH:mm",
         "G" => "d.MM.yyyy HH:mm:ss",
+        "D" => "d MMMM yyyy dddd",
+        "f" => "d MMMM yyyy dddd HH:mm",
+        "F" => "d MMMM yyyy dddd HH:mm:ss",
+        "M" | "m" => "d MMMM",
+        "Y" | "y" => "MMMM yyyy",
         _ if f.chars().count() == 1 && f.chars().all(char::is_alphabetic) => return None,
         _ => f,
     };
-    // Motor ay ve gün adlarını henüz yazmıyor.
-    (!["MMM", "ddd", "tt"].iter().any(|x| pattern.contains(x))).then(|| pattern.into())
+    Some(pattern.into())
 }

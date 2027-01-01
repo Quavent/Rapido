@@ -5,7 +5,7 @@ use crate::{expr::{self, Expr, Op}, model::*, number};
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Timelike};
 use rust_decimal::{prelude::ToPrimitive, Decimal};
 use serde_json::{Map, Value};
-use std::{cell::RefCell, cmp::Ordering, collections::HashMap, ops::Range, rc::Rc};
+use std::{cell::RefCell, cmp::Ordering, collections::{hash_map::Entry, HashMap}, ops::Range, rc::Rc};
 
 pub type Rows = HashMap<String, Vec<Map<String, Value>>>;
 
@@ -16,6 +16,8 @@ pub enum Scope {
     None,
     All,
     Rows(HashMap<String, Range<usize>>),
+    /// Matris hücresi: seçilmiş satırlar.
+    Set(String, Rc<[usize]>),
 }
 
 pub struct Data<'a> {
@@ -73,6 +75,32 @@ impl<'a> Data<'a> {
     /// Satırın, bir öncekiyle aynı grupta olup olmadığı.
     pub fn same_group(&self, path: &str, a: usize, b: usize) -> Result<bool, String> {
         Ok(self.cell(path, a)?.0 == self.cell(path, b)?.0)
+    }
+
+    /// Matrisin kapsadığı satırlar: grup bandında o grup, diğerlerinde hepsi.
+    pub fn scope_rows(&self, source: &str) -> Result<Vec<usize>, String> {
+        let count = self.count(source)?;
+        Ok(match &self.scope { Scope::Rows(r) => r.get(source).cloned().unwrap_or(0..count).collect(), Scope::Set(s, rows) if s == source => rows.to_vec(), _ => (0..count).collect() })
+    }
+
+    /// Satırları ifadenin değerine göre böler: (değerin metni, satırlar)
+    pub fn divide(&self, source: &str, by: &str, rows: &[usize], order: Order, format: Option<&str>, numbers: &Numbers) -> Result<Vec<(String, Vec<usize>)>, String> {
+        let wrap = |e: String| format!("{by}: {e}");
+        let e = self.parse(by).map_err(wrap)?;
+        let mut used = vec![];
+        expr::sources(&e, &mut used);
+        if used != [source] { return Err(t!("{by}: yalnızca '{source}' alanları kullanılmalı", "{by}: use fields of '{source}' only")); }
+        let mut groups: Vec<(Val, Vec<usize>)> = vec![];
+        let mut index: HashMap<String, usize> = HashMap::new();
+        for i in rows {
+            let v = self.eval(&e, Some((source, *i))).map_err(wrap)?;
+            match index.entry(format!("{v:?}")) {
+                Entry::Occupied(at) => groups[*at.get()].1.push(*i),
+                Entry::Vacant(at) => { at.insert(groups.len()); groups.push((v, vec![*i])); }
+            }
+        }
+        if order != Order::None { groups.sort_by(|a, b| { let o = rank(&a.0, &b.0); if order == Order::Descending { o.reverse() } else { o } }); }
+        groups.into_iter().map(|(v, rows)| Ok((self.show(v, format, numbers).map_err(wrap)?, rows))).collect()
     }
 
     pub fn sort(&mut self, band: &Band) -> Result<(), String> {
@@ -268,15 +296,16 @@ impl<'a> Data<'a> {
         expr::sources(arg, &mut found);
         let source = match (whole, found.as_slice()) { (Some(s), _) => s, (None, [s]) => s, _ => return Err(t!("{function}: tek bir kaynağın alanları kullanılmalı", "{function}: use fields of a single source")) };
         let count = self.count(source)?;
-        let range = match &self.scope {
-            Scope::All => 0..count,
-            Scope::Rows(r) => r.get(source).cloned().unwrap_or(0..0),
+        let rows: Vec<usize> = match &self.scope {
+            Scope::All => (0..count).collect(),
+            Scope::Rows(r) => r.get(source).cloned().unwrap_or(0..0).collect(),
+            Scope::Set(s, rows) => if s == source { rows.to_vec() } else { vec![] },
             Scope::None => return Err(t!("toplam yalnızca grup başlığı/altı, rapor başlığı/özeti ve alt bilgi bantlarında kullanılabilir", "totals are only available in group headers and footers, the report title and summary, and footer bands")),
         };
-        if whole.is_some() { return if function == "count" { Ok(Val::Number(range.len().into())) } else { Err(t!("{function}: alan adı gerekli", "{function}: a field name is needed")) }; }
+        if whole.is_some() { return if function == "count" { Ok(Val::Number(rows.len().into())) } else { Err(t!("{function}: alan adı gerekli", "{function}: a field name is needed")) }; }
         let mut best: Option<Val> = None;
         let (mut sum, mut n) = (Decimal::ZERO, 0usize);
-        for i in range {
+        for i in rows {
             let v = self.eval(arg, Some((source, i)))?;
             if matches!(v, Val::Null) { continue; }
             n += 1;
@@ -326,7 +355,7 @@ impl<'a> Data<'a> {
             Val::Null => String::new(),
             Val::Text(s) => s,
             Val::Bool(b) => b.to_string(),
-            Val::Date(d) => format_date(d, format.unwrap_or("dd.MM.yyyy HH:mm:ss"))?,
+            Val::Date(d) => format_date(d, format.unwrap_or("dd.MM.yyyy HH:mm:ss"), self.report.language)?,
             Val::Number(d) => match format { Some(f) => number::format(d, f, numbers)?, None => d.to_string().replace('.', &numbers.decimal) },
         })
     }
@@ -344,6 +373,18 @@ fn closing(text: &str) -> Option<usize> {
         }
     }
     text.find('}')
+}
+
+/// Başlık sırası: boş değerler önce, metinler Türk alfabesine göre.
+fn rank(a: &Val, b: &Val) -> Ordering {
+    let place = |v: &Val| match v { Val::Null => 0, Val::Bool(_) => 1, Val::Number(_) => 2, Val::Date(_) => 3, Val::Text(_) => 4 };
+    match (a, b) {
+        (Val::Bool(x), Val::Bool(y)) => x.cmp(y),
+        (Val::Number(x), Val::Number(y)) => x.cmp(y),
+        (Val::Date(x), Val::Date(y)) => x.cmp(y),
+        (Val::Text(x), Val::Text(y)) => turkish(x).cmp(&turkish(y)).then_with(|| x.cmp(y)),
+        _ => place(a).cmp(&place(b)),
+    }
 }
 
 fn is_aggregate(f: &str) -> bool { matches!(f, "sum" | "avg" | "min" | "max" | "count") }
@@ -369,25 +410,50 @@ pub fn parse_date(s: &str) -> Result<NaiveDateTime, String> {
         .map_err(|_| t!("tarih okunamadı: '{s}'", "date could not be read: '{s}'"))
 }
 
-fn format_date(d: NaiveDateTime, pattern: &str) -> Result<String, String> {
+const MONTHS: [[&str; 12]; 2] = [
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"],
+];
+const DAYS: [[&str; 7]; 2] = [
+    ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+    ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"],
+];
+const SHORT_DAYS: [[&str; 7]; 2] = [["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"]];
+
+fn format_date(d: NaiveDateTime, pattern: &str, names: Names) -> Result<String, String> {
     let chars: Vec<char> = pattern.chars().collect();
+    let language = (names == Names::Tr) as usize;
+    let (month, day) = (MONTHS[language][d.month0() as usize], d.weekday().num_days_from_sunday() as usize);
     let (mut out, mut i, mut found) = (String::new(), 0, false);
     while i < chars.len() {
         let c = chars[i];
+        // Tırnak içi olduğu gibi basılır: d MMMM 'saat' HH:mm
+        if c == '\'' || c == '"' {
+            let len = chars[i + 1..].iter().position(|x| *x == c).ok_or_else(|| t!("desteklenmeyen tarih biçimi: {pattern}", "unsupported date format: {pattern}"))?;
+            out.extend(&chars[i + 1..i + 1 + len]);
+            i += len + 2;
+            continue;
+        }
         let n = chars[i..].iter().take_while(|x| **x == c).count();
         i += n;
+        found |= c.is_alphabetic();
         let number = match (c, n) {
+            ('M', 4) => { out.push_str(month); continue; }
+            ('M', 3) => { out.extend(month.chars().take(3)); continue; }
+            ('d', 4) => { out.push_str(DAYS[language][day]); continue; }
+            ('d', 3) => { out.push_str(SHORT_DAYS[language][day]); continue; }
+            ('t', 2) => { out.push_str([["AM", "PM"], ["ÖÖ", "ÖS"]][language][(d.hour() >= 12) as usize]); continue; }
             ('d', 1 | 2) => d.day(),
             ('M', 1 | 2) => d.month(),
             ('y', 4) => d.year() as u32,
             ('y', 2) => d.year() as u32 % 100,
             ('H', 1 | 2) => d.hour(),
+            ('h', 1 | 2) => d.hour12().1,
             ('m', 1 | 2) => d.minute(),
             ('s', 1 | 2) => d.second(),
             _ if c.is_alphabetic() => return Err(t!("desteklenmeyen tarih biçimi: {pattern}", "unsupported date format: {pattern}")),
             _ => { out.extend(std::iter::repeat_n(c, n)); continue; }
         };
-        found = true;
         out.push_str(&format!("{number:0n$}"));
     }
     if !found { return Err(t!("desteklenmeyen tarih biçimi: {pattern}", "unsupported date format: {pattern}")); }
@@ -421,10 +487,14 @@ mod tests {
     #[test]
     fn dates() {
         let d = parse_date("2026-06-07T09:05:00").unwrap();
-        assert_eq!(format_date(d, "dd.MM.yyyy").unwrap(), "07.06.2026");
-        assert_eq!(format_date(d, "HH:mm").unwrap(), "09:05");
-        assert_eq!(format_date(d, "d/M/yy H").unwrap(), "7/6/26 9");
-        assert!(format_date(d, "MMMM").is_err());
+        let tr = |p: &str| format_date(d, p, Names::Tr);
+        assert_eq!(tr("dd.MM.yyyy").unwrap(), "07.06.2026");
+        assert_eq!(tr("HH:mm").unwrap(), "09:05");
+        assert_eq!(tr("d/M/yy H").unwrap(), "7/6/26 9");
+        assert_eq!(tr("d MMMM yyyy dddd").unwrap(), "7 Haziran 2026 Pazar");
+        assert_eq!(tr("ddd, d MMM 'saat' h tt").unwrap(), "Paz, 7 Haz saat 9 ÖÖ");
+        assert_eq!(format_date(d, "dddd, MMMM d, yyyy h:mm tt", Names::En).unwrap(), "Sunday, June 7, 2026 9:05 AM");
+        for bad in ["MMMMM", "#,##0", "d 'x", "saat"] { assert!(tr(bad).is_err(), "{bad}"); }
         assert!(parse_date("07.06.2026").is_err());
     }
 

@@ -18,13 +18,14 @@ Raporunu sürükle bırakla tasarla, JSON veriye bağla, metni seçilebilen vekt
 - **Hesaplama:** `{Satir.Fiyat * Satir.Adet}`, `{if(Ogrenci.Not >= 50, 'Geçti', 'Kaldı')}`, `{sum(Satir.Fiyat * Satir.Adet)}`
 - **Koşullu biçim:** koşula göre renk, zemin, yazı tipi ve görünürlük
 - **Excel, CSV ve JSON** verisi yükleme
+- **Tablo ve matris:** birleşik hücreler; ara toplamlı ve sayfalara akan özet tablolar
 - **Barkod:** karekod, Code 128, EAN-13, EAN-8, Code 39, ITF
-- **Sayı ve tarih biçimleri:** `1.234,50`, para birimi, yüzde, `gg.aa.yyyy`
+- **Sayı ve tarih biçimleri:** `1.234,50`, para birimi, yüzde, `7 Haziran 2026 Pazar`
 - **FastReport .NET içeri aktarma:** `.frx` dosyasını `.qrpt` yapar, çeviremediği her şeyi listeler
 - **Açık dosya biçimi:** `.qrpt` düz JSON'dur; içinde kod veya veritabanı bağlantısı bulunmaz
 - **Koddan kullanım:** Rust, komut satırı, C arayüzü, C# (.NET), Node.js ve Python
 
-Henüz yok: tablo/matrix, grafik, Excel/Word çıktısı ve Java paketi.
+Henüz yok: grafik, Excel/Word çıktısı ve Java paketi.
 
 ## Tasarımcıyı dene
 

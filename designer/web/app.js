@@ -6,7 +6,7 @@ const round = (v, step = 0.01) => Math.round(v / step) * step;
 const mm = v => +round(v).toFixed(2);
 const BANDS = { reportTitle: 'Rapor başlığı', pageHeader: 'Sayfa başlığı', columnHeader: 'Sütun başlığı', groupHeader: 'Grup başlığı', data: 'Veri', groupFooter: 'Grup altı', reportSummary: 'Rapor özeti', columnFooter: 'Sütun altı', pageFooter: 'Sayfa altı' };
 const TYPES = { string: 'metin', integer: 'tam sayı', number: 'sayı', boolean: 'evet/hayır', datetime: 'tarih', image: 'resim', bytes: 'veri' };
-const TOOLS = { text: 'Metin', image: 'Resim', shape: 'Şekil', barcode: 'Barkod' };
+const TOOLS = { text: 'Metin', image: 'Resim', shape: 'Şekil', barcode: 'Barkod', table: 'Tablo', matrix: 'Matris' };
 const CODES = { qr: 'Karekod', code128: 'Code128', ean13: 'EAN-13', ean8: 'EAN-8', code39: 'Code39', itf: 'ITF' };
 
 let doc, assets = {}, data = null, fileHandle = null, fileName = '';
@@ -17,7 +17,8 @@ let undo = [], redo = [], savedState = '';
 
 const blank = () => ({
   qrpt: '0.1', name: say('Yeni rapor'), data: {},
-  numbers: { decimal: ',', group: '.' },
+  language: language === 'tr' ? 'tr' : 'en',
+  numbers: language === 'tr' ? { decimal: ',', group: '.' } : { decimal: '.', group: ',' },
   defaults: { text: { font: { family: 'Arial', size: 10 }, padding: [0, 0.5, 0, 0.5] } },
   pages: [{ name: say('Sayfa1'), size: [210, 297], margins: [10, 10, 10, 10], bands: [
     { type: 'pageHeader', name: say('SayfaBasligi'), height: 20, elements: [] },
@@ -84,7 +85,16 @@ function load(text, name) {
   fit();
   Engine.fonts(usedFonts()).catch(() => {}); // önizleme beklemesin; hata varsa orada gösterilir
 }
-const usedFonts = () => [defaultsText().font, ...allBands().flatMap(b => b.elements.map(e => e.font)).filter(Boolean)];
+/** Raporun her yerindeki yazı tipleri; tablo hücreleri ve koşullar dahil. */
+function usedFonts() {
+  const out = [defaultsText().font], walk = v => {
+    if (!v || typeof v !== 'object') return;
+    if (typeof v.family === 'string') out.push(v);
+    Object.values(v).forEach(walk);
+  };
+  walk(doc.pages);
+  return out;
+}
 function serialize() {
   const used = new Set(allBands().flatMap(b => b.elements.map(e => e.asset)));
   const kept = Object.fromEntries(Object.entries(assets).filter(([id]) => used.has(id)));
@@ -172,9 +182,19 @@ function renderElement(el) {
   } else if (el.type === 'shape') {
     Object.assign(node.style, { border: `${Math.max(1, el.stroke.width * PX * zoom)}px solid ${el.stroke.color}`, borderRadius: el.shape === 'ellipse' ? '50%' : '0' });
   } else if (el.type === 'barcode') node.append(renderCode(el));
+  else if (el.type === 'table') node.append(renderTable(el));
+  else if (el.type === 'matrix') node.append(renderMatrix(el));
   if (el.type !== 'shape') drawBorder(node, el.border);
-  node.onpointerdown = e => startMove(e, el);
-  node.ondblclick = () => { if (el.type === 'text') editInline(el, node); };
+  node.onpointerdown = e => {
+    const at = e.target.closest('[data-cell]')?.dataset.cell.split(',').map(Number);
+    if (el.type === 'table' && at) { const same = cellOf(el)?.join() === at.join(); activeCell = { name: el.name, at }; if (!same && selection[0] === el) render(); }
+    startMove(e, el);
+  };
+  node.ondblclick = e => {
+    if (el.type === 'text') editInline(el, node);
+    const cell = el.type === 'table' && e.target.closest('[data-cell]');
+    if (cell) { const [r, c] = cell.dataset.cell.split(',').map(Number); editInline(el.rows[r].cells[c], cell); }
+  };
   if (selection.length === 1 && selection[0] === el) {
     for (const [hx, hy] of [[0, 0], [.5, 0], [1, 0], [1, .5], [1, 1], [.5, 1], [0, 1], [0, .5]]) {
       const cursor = hx === .5 ? 'ns' : hy === .5 ? 'ew' : hx === hy ? 'nwse' : 'nesw';
@@ -185,6 +205,57 @@ function renderElement(el) {
   }
   views.set(el, { node });
   return node;
+}
+
+/** Seçili tablo hücresi; tablo adıyla tutulur ki geri almadan sonra da bulunsun. */
+let activeCell = null;
+function cellOf(el) {
+  if (activeCell?.name !== el.name) return null;
+  const [r, c] = activeCell.at;
+  return el.rows[r]?.cells[c] ? [r, c] : null;
+}
+function renderGrid(columns, rows, cells) {
+  const grid = h('div', { className: 'grid', style: { gridTemplateColumns: columns.map(w => `minmax(0, ${w}fr)`).join(' '), gridTemplateRows: rows.map(v => `minmax(0, ${v}fr)`).join(' ') } });
+  for (const { r, c, rs = 1, cs = 1, look, key } of cells) {
+    const box = h('div', { className: 'cell', style: { gridArea: `${r + 1} / ${c + 1} / span ${rs} / span ${cs}` } }, renderText(look));
+    if (key) box.dataset.cell = key;
+    drawBorder(box, look.border);
+    grid.append(box);
+  }
+  return grid;
+}
+function renderTable(el) {
+  const covered = new Set(), cells = [], active = selection[0] === el && cellOf(el)?.join();
+  el.rows.forEach((row, r) => row.cells.forEach((cell, c) => {
+    if (covered.has(`${r},${c}`)) return;
+    const rs = Math.min(cell.rowSpan ?? 1, el.rows.length - r), cs = Math.min(cell.colSpan ?? 1, el.columns.length - c);
+    for (let i = 0; i < rs; i++) for (let k = 0; k < cs; k++) covered.add(`${r + i},${c + k}`);
+    cells.push({ r, c, rs, cs, key: `${r},${c}`, look: { ...cell, text: cell.text ?? '' } });
+  }));
+  const grid = renderGrid(el.columns, el.rows.map(r => r.height), cells);
+  if (active) grid.querySelector(`[data-cell="${active}"]`)?.classList.add('active');
+  return grid;
+}
+/** Matrisin taslağı: her alan bir kez görünür, gerçek satır ve sütunlar PDF'te oluşur. */
+function renderMatrix(el) {
+  const columns = el.columns ?? [], per = el.values.length, titles = per > 1 || el.values.some(v => v.title), lead = el.rows.length;
+  const head = Math.max(columns.length + (titles ? 1 : 0), el.rows.some(r => r.title) ? 1 : 0);
+  const style = (...list) => Object.assign({ valign: 'middle' }, ...list.map(s => s ?? {}));
+  const header = style(el.header), cell = style(el.cell), total = style(el.cell, el.total), totalHeader = { ...style(el.header, el.total), align: header.align };
+  const blocks = [{ total: false }, ...(columns[0]?.total ? [{ total: true }] : [])], lines = [{ total: false }, ...(el.rows[0].total ? [{ total: true }] : [])];
+  const cells = [], put = (r, c, text, look, rs, cs) => cells.push({ r, c, rs, cs, look: { ...look, text: text ?? '' } });
+  if (head) el.rows.forEach((a, c) => put(0, c, a.title, header, head));
+  blocks.forEach((b, i) => {
+    if (b.total) put(0, lead + i * per, columns[0].total, totalHeader, columns.length, per);
+    else columns.forEach((a, r) => put(r, lead, a.text ?? `{${a.by}}`, header, 1, per));
+    if (titles) el.values.forEach((v, k) => put(head - 1, lead + i * per + k, v.title, b.total ? totalHeader : header));
+  });
+  lines.forEach((l, r) => {
+    if (l.total) put(head + r, 0, el.rows[0].total, totalHeader, 1, lead);
+    else el.rows.forEach((a, c) => put(head + r, c, a.text ?? `{${a.by}}`, header));
+    blocks.forEach((b, i) => el.values.forEach((v, k) => put(head + r, lead + i * per + k, v.text, l.total || b.total ? total : cell)));
+  });
+  return renderGrid(Array(lead + blocks.length * per).fill(1), Array(head + lines.length).fill(1), cells);
 }
 
 function renderText(el) {
@@ -307,7 +378,7 @@ function startResize(e, el, hx, hy) {
     if (hy === 0) t = Math.min(g(y + dy), b - 1); if (hy === 1) b = Math.max(g(b + dy), t + 1);
     el.box = [l, t, r - l, b - t].map(mm);
     place(el);
-  }, () => commit(before));
+  }, () => { if (el.type === 'table') fitTable(el); commit(before); });
 }
 
 function startMarquee(e, band, node) {
@@ -340,15 +411,48 @@ function editInline(el, node) {
 // ---- ekleme ----------------------------------------------------------------
 
 function create(type, field) {
-  const names = { text: 'Metin', image: 'Resim', shape: 'Sekil', barcode: 'Barkod' };
+  const names = { text: 'Metin', image: 'Resim', shape: 'Sekil', barcode: 'Barkod', table: 'Tablo', matrix: 'Matris' };
   const base = { type, name: uniqueName(say(names[type])) };
   if (type === 'text') return { ...base, box: [0, 0, 40, 6], text: field ? `{${field}}` : say('Metin') };
   if (type === 'image') return { ...base, box: [0, 0, 20, 20], fit: 'contain', ...(field && { field }) };
   if (type === 'shape') return { ...base, box: [0, 0, 30, 15], shape: 'rectangle', stroke: { color: '#000000', width: 0.26 } };
+  if (type === 'table') {
+    const border = { color: '#93A3A9', width: 0.26, sides: ['top', 'right', 'bottom', 'left'] }, cells = look => [0, 1, 2].map(() => ({ text: '', valign: 'middle', ...look, border: structuredClone(border) }));
+    return { ...base, box: [0, 0, 90, 14], columns: [30, 30, 30], rows: [{ height: 7, cells: cells({ font: { ...defaultsText().font, bold: true }, fill: '#E6EEEE' }) }, { height: 7, cells: cells({}) }] };
+  }
+  if (type === 'matrix') return { ...base, box: [0, 0, 110, 21], ...matrixFields(Object.keys(doc.data).find(s => Object.keys(doc.data[s].fields).length)) };
   return { ...base, box: [0, 0, 25, 25], kind: 'qr', text: field ? `{${field}}` : '12345678' };
 }
+/** Kaynağın alanlarından makul bir başlangıç matrisi. */
+function matrixFields(source) {
+  const fields = Object.entries(doc.data[source].fields), of = (...types) => fields.filter(([, f]) => types.includes(f.type)).map(([n]) => `${source}.${n}`);
+  const groups = [...of('string'), ...of('integer'), ...of('datetime', 'boolean', 'number')], amount = of('number')[0] ?? of('integer').find(f => !groups.slice(0, 2).includes(f));
+  const border = { color: '#93A3A9', width: 0.26, sides: ['top', 'right', 'bottom', 'left'] }, total = say('Toplam'), font = { ...defaultsText().font, bold: true };
+  return {
+    source, rows: [{ by: groups[0], title: groups[0].split('.')[1], total }], columns: groups[1] ? [{ by: groups[1], total }] : [],
+    values: [amount ? { text: `{sum(${amount})}`, format: '#,##0.00' } : { text: `{count(${source})}` }], rowHeight: 7,
+    header: { font, fill: '#E6EEEE', align: 'center', border }, cell: { align: 'right', border: structuredClone(border) }, total: { font: { ...font } },
+  };
+}
+/** Matris satır satır basılan bantta olamaz; uygun bant yoksa rapor özeti açılır. */
+const holdsMatrix = b => ['reportTitle', 'reportSummary', 'groupHeader', 'groupFooter'].includes(b.type) || b.type === 'data' && !b.source;
+function addTool(type) {
+  if (type !== 'matrix') return insert(create(type), targetBand(), 5, 1);
+  if (!Object.values(doc.data).some(d => Object.keys(d.fields).length)) return status('Matris için önce veri yükle veya kaynak ekle.', true);
+  const at = targetBand(), band = at && holdsMatrix(at) && at.type !== 'data' ? at : allBands().find(b => b.type === 'reportSummary');
+  if (band) return insert(create(type), band, 5, 1);
+  edit(() => { const el = create(type), fresh = { type: 'reportSummary', name: uniqueName(say('Bant')), height: 30, elements: [el] }; el.box[0] = 5; el.box[1] = 2; page().bands.push(fresh); selection = [el]; selectedBand = null; });
+}
+/** Tablonun sütun ve satırlarını kutusuna orantılar. */
+function fitTable(el) {
+  const sum = list => list.reduce((a, b) => a + b, 0), w = el.box[2] / sum(el.columns), hh = el.box[3] / sum(el.rows.map(r => r.height));
+  el.columns = el.columns.map(v => mm(v * w)); el.rows.forEach(r => { r.height = mm(r.height * hh); });
+}
+function measureTable(el) { el.box[2] = mm(el.columns.reduce((a, b) => a + b, 0)); el.box[3] = mm(el.rows.reduce((a, r) => a + r.height, 0)); }
+
 function insert(el, band, x = 0, y = 0) {
   if (!band) return status('Önce bir bant ekle.', true);
+  if (el.type === 'matrix' && !holdsMatrix(band)) return status('Matrisi kaynağı olmayan bir veri bandına, grup bandına, rapor başlığına veya özetine koy.', true);
   edit(() => { el.box[0] = mm(round(x, GRID)); el.box[1] = mm(round(y, GRID)); band.elements.push(el); selection = [el]; selectedBand = null; });
 }
 const targetBand = () => selectedBand ?? (selection[0] && bandOf(selection[0])) ?? bandList().find(x => x.band.type === 'data')?.band ?? bandList()[0]?.band;
@@ -362,6 +466,13 @@ stage.ondrop = e => {
   if (!raw) return;
   e.preventDefault();
   const { type, field } = JSON.parse(raw), s = PX * zoom;
+  // Alan, tablo hücresine bırakılırsa hücreye yazılır.
+  const cell = field && type !== 'image' && e.target.closest?.('[data-cell]'), table = cell && [...views.keys()].find(v => v.type === 'table' && views.get(v).node.contains(cell));
+  if (table) {
+    const at = cell.dataset.cell.split(',').map(Number);
+    return edit(() => { table.rows[at[0]].cells[at[1]].text = `{${field}}`; selection = [table]; selectedBand = null; activeCell = { name: table.name, at }; });
+  }
+  if (type === 'matrix' && !Object.values(doc.data).some(d => Object.keys(d.fields).length)) return status('Matris için önce veri yükle veya kaynak ekle.', true);
   const hit = bandList().find(({ band }) => { const r = views.get(band).node.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom; });
   if (!hit) return status('Nesneyi bir bandın üstüne bırak.', true);
   const r = views.get(hit.band).node.getBoundingClientRect();
@@ -372,7 +483,7 @@ stage.onpointerdown = e => { if (e.target === stage || e.target === $('paper')) 
 
 function renderPalette() {
   $('tools').replaceChildren(...Object.entries(TOOLS).map(([type, label]) => {
-    const b = h('button', { draggable: true, onclick: () => insert(create(type), targetBand(), 5, 1) }, say(label));
+    const b = h('button', { draggable: true, onclick: () => addTool(type) }, say(label));
     b.ondragstart = e => e.dataTransfer.setData('text/quavent', JSON.stringify({ type }));
     return b;
   }));
@@ -471,10 +582,11 @@ function setData(next) {
 function sampleData() {
   const codes = {};
   for (const b of allBands()) for (const e of b.elements) if (e.type === 'barcode') { const m = /^\{([^{}]+)\}$/.exec(e.text); if (m) codes[m[1]] = e.kind; }
-  const grouped = new Set(allBands().flatMap(b => (b.groups ?? []).map(g => g.by)));
+  const matrices = allBands().flatMap(b => b.elements.filter(e => e.type === 'matrix')), across = new Set(matrices.flatMap(m => (m.columns ?? []).map(a => a.by)));
+  const grouped = new Set([...allBands().flatMap(b => (b.groups ?? []).map(g => g.by)), ...matrices.flatMap(m => m.rows.map(a => a.by))]);
   const digits = { ean13: '869000000001', ean8: '1234567', itf: '12345678', code39: 'ABC123', code128: 'ABC123' };
   const value = (path, name, type, i) => {
-    const n = grouped.has(path) ? 1 + (i / 4 | 0) : i + 1;
+    const n = across.has(path) ? 1 + i % 3 : grouped.has(path) ? 1 + (i / 4 | 0) : i + 1;
     if (codes[path] in digits && type === 'string') return digits[codes[path]];
     return { string: `${name} ${n}`, integer: n, number: n * 1234.5, boolean: n % 2 === 0, datetime: `2026-01-${String(n).padStart(2, '0')}T09:30:00` }[type] ?? null;
   };
@@ -585,14 +697,10 @@ function borderPanel(o) {
 function elementPanel(el) {
   const out = [h('h2', {}, say(TOOLS[el.type])), txt('Ad', () => el.name, v => rename(el, v))], d = defaultsText();
   if (el.type === 'text') {
-    out.push(txt('Metin', () => el.text, v => { el.text = v; }, { area: true }), insertField(el),
-      txt('Biçim', () => el.format, v => set(el, 'format', v)), h('p', { className: 'hint' }, say('Örnek: #,##0.00  ·  dd.MM.yyyy  ·  HH:mm')),
-      pick('Yatay', { left: 'Sola', center: 'Ortaya', right: 'Sağa', justify: 'İki yana' }, () => el.align ?? 'left', v => set(el, 'align', v, 'left')),
-      pick('Dikey', { top: 'Üste', middle: 'Ortaya', bottom: 'Alta' }, () => el.valign ?? 'top', v => set(el, 'valign', v, 'top')),
-      check('Büyüyebilir', () => el.canGrow, v => set(el, 'canGrow', v, false)), check('Alta kaydır', () => el.wrap !== false, v => set(el, 'wrap', v, true)),
-      h('p', { className: 'hint' }, say("Hesap: {if(S.Not >= 50, 'Geçti', 'Kaldı')}")),
-      color('Renk', () => el.color, v => set(el, 'color', v, '#000000')), ...optionalColor('Zemin', el, 'fill', '#F1F5F5'), ...fontPanel(el, d.font), ...conditionPanel(el));
-  } else if (el.type === 'image') {
+    out.push(...textPanel(el, bandOf(el)).toSpliced(-1, 0, check('Büyüyebilir', () => el.canGrow, v => set(el, 'canGrow', v, false)), check('Alta kaydır', () => el.wrap !== false, v => set(el, 'wrap', v, true))));
+  } else if (el.type === 'table') out.push(...tablePanel(el));
+  else if (el.type === 'matrix') out.push(...matrixPanel(el));
+  else if (el.type === 'image') {
     out.push(pick('Alan', { '': '(dosyadan)', ...fieldPaths(null, 'image') }, () => el.field, v => set(el, 'field', v)),
       ...(el.field ? [] : [buttons([el.asset ? 'Resmi değiştir' : 'Resim seç', () => chooseImage(el)])]),
       pick('Sığdırma', { contain: 'Orantılı', fill: 'Kutuyu doldur', auto: 'Doğal boyut', none: 'Kırp', center: 'Ortala ve kırp' }, () => el.fit, v => { el.fit = v; }));
@@ -605,16 +713,74 @@ function elementPanel(el) {
       ...(el.module === undefined ? [] : [num('Çizgi (mm)', () => el.module, v => { el.module = v; }, { min: 0.05, step: 0.01 })]),
       check('Yazıyı göster', () => el.showText !== false, v => set(el, 'showText', v, true)), color('Renk', () => el.color, v => set(el, 'color', v, '#000000')), ...fontPanel(el, d.font));
   }
-  const at = (label, i, min) => num(label, () => el.box[i], v => { el.box[i] = v; }, { min });
+  const at = (label, i, min) => num(label, () => el.box[i], v => { el.box[i] = v; if (el.type === 'table') fitTable(el); }, { min });
   out.push(heading('Konum ve boyut (mm)'), pair(at('Sol', 0), at('Üst', 1), at('En', 2, 0.1), at('Boy', 3, 0.1)));
-  if (el.type !== 'shape') out.push(...borderPanel(el));
+  if (!['shape', 'table', 'matrix'].includes(el.type)) out.push(...borderPanel(el));
   out.push(...visiblePanel(el));
   out.push(buttons(['Öne al', () => order(el, 1)], ['Arkaya al', () => order(el, -1)], ['Çoğalt', duplicate], ['Sil', removeSelected, { className: 'danger' }]));
   return out;
 }
-function insertField(el) {
+/** Metnin ve tablo hücresinin ortak ayarları. */
+function textPanel(o, band) {
+  const font = defaultsText().font;
+  return [txt('Metin', () => o.text, v => { o.text = v; }, { area: true }), insertField(o, band),
+    txt('Biçim', () => o.format, v => set(o, 'format', v)), h('p', { className: 'hint' }, say('Örnek: #,##0.00  ·  dd.MM.yyyy  ·  d MMMM yyyy dddd')),
+    h('p', { className: 'hint' }, say("Hesap: {if(S.Not >= 50, 'Geçti', 'Kaldı')}")),
+    pick('Yatay', { left: 'Sola', center: 'Ortaya', right: 'Sağa', justify: 'İki yana' }, () => o.align ?? 'left', v => set(o, 'align', v, 'left')),
+    pick('Dikey', { top: 'Üste', middle: 'Ortaya', bottom: 'Alta' }, () => o.valign ?? 'top', v => set(o, 'valign', v, 'top')),
+    color('Renk', () => o.color, v => set(o, 'color', v, '#000000')), ...optionalColor('Zemin', o, 'fill', '#F1F5F5'), ...fontPanel(o, font), h('div', {}, ...conditionPanel(o))];
+}
+
+function tablePanel(el) {
+  const at = cellOf(el), [r, c] = at ?? [el.rows.length - 1, el.columns.length - 1], row = el.rows[r], like = cell => { const { text, colSpan, rowSpan, conditions, ...look } = structuredClone(cell); return { text: '', ...look }; };
+  const change = f => () => edit(() => { f(); measureTable(el); });
+  const move = (nr, nc) => { activeCell = { name: el.name, at: [Math.max(0, nr), Math.max(0, nc)] }; };
+  const out = [buttons(['Satır ekle', change(() => { el.rows.splice(r + 1, 0, { ...structuredClone(row), cells: row.cells.map(like) }); move(r + 1, c); })], ['Sütun ekle', change(() => { el.columns.splice(c + 1, 0, el.columns[c]); el.rows.forEach(x => x.cells.splice(c + 1, 0, like(x.cells[c]))); move(r, c + 1); })]),
+    buttons(['Satırı sil', () => { if (el.rows.length < 2) return status('Tabloda en az bir satır ve sütun kalmalı.', true); change(() => { el.rows.splice(r, 1); move(r - 1, c); })(); }], ['Sütunu sil', () => { if (el.columns.length < 2) return status('Tabloda en az bir satır ve sütun kalmalı.', true); change(() => { el.columns.splice(c, 1); el.rows.forEach(x => x.cells.splice(c, 1)); move(r, c - 1); })(); }])];
+  if (!at) return [...out, h('p', { className: 'hint' }, say('Ayarlarını değiştirmek için bir hücreye tıkla.'))];
+  const cell = row.cells[c], span = (label, key, max) => num(label, () => cell[key] ?? 1, v => set(cell, key, Math.min(max, Math.round(v)), 1), { min: 1, step: 1 });
+  return [...out, heading(say('Hücre: {0}. satır, {1}. sütun', r + 1, c + 1)), num('Sütun genişliği', () => el.columns[c], v => { el.columns[c] = v; measureTable(el); }, { min: 1 }), num('Satır yüksekliği', () => row.height, v => { row.height = v; measureTable(el); }, { min: 1 }),
+    check('Satır büyüyebilir', () => row.canGrow, v => set(row, 'canGrow', v, false)), span('Sütun birleştir', 'colSpan', el.columns.length - c), span('Satır birleştir', 'rowSpan', el.rows.length - r),
+    ...textPanel(cell, bandOf(el)), ...borderPanel(cell)];
+}
+
+const FUNCTIONS = { sum: 'Toplam', avg: 'Ortalama', min: 'En az', max: 'En çok', count: 'Adet' };
+function matrixPanel(el) {
+  const fields = fieldPaths(el.source), out = [pick('Kaynak', sources(), () => el.source, v => { if (Object.keys(doc.data[v].fields).length) Object.assign(el, matrixFields(v)); })];
+  const list = (title, key, least) => {
+    const items = el[key] ?? [];
+    out.push(heading(title));
+    for (const a of items) {
+      out.push(h('div', { className: 'card' }, pick('Alan', a.by in fields ? fields : { ...fields, [a.by]: a.by }, () => a.by, v => { if (a.title === a.by.split('.')[1]) a.title = v.split('.')[1]; a.by = v; }), txt('İfade', () => a.by, v => { if (v.trim()) a.by = v.trim(); }),
+        ...(key === 'rows' ? [txt('Başlık', () => a.title, v => set(a, 'title', v))] : []), pick('Sıra', { ...ORDERS, none: 'Veri sırası' }, () => a.order ?? 'ascending', v => set(a, 'order', v, 'ascending')),
+        txt('Biçim', () => a.format, v => set(a, 'format', v)), txt('Toplam adı', () => a.total, v => set(a, 'total', v)),
+        ...(items.length > least ? [buttons(['Kaldır', () => edit(() => { items.splice(items.indexOf(a), 1); }), { className: 'danger' }])] : [])));
+    }
+    out.push(pick('Alan ekle', { '': 'alan seç…', ...fields }, () => '', v => { if (v) (el[key] ??= []).push({ by: v, ...(key === 'rows' && { title: v.split('.')[1] }) }); }));
+  };
+  list('Satır alanları', 'rows', 1);
+  list('Sütun alanları', 'columns', 0);
+  out.push(h('p', { className: 'hint' }, say('Toplam adı boşsa o toplam basılmaz. Aya göre gruplamak için ifadeye month(...) yaz.')), heading('Değerler'));
+  for (const v of el.values) {
+    const m = /^\{(sum|avg|min|max|count)\((.+)\)\}$/.exec(v.text), write = (f, path) => { v.text = `{${f}(${path})}`; };
+    out.push(h('div', { className: 'card' }, ...(m ? [pick('İşlem', FUNCTIONS, () => m[1], f => write(f, m[2])), pick('Alan', { ...(m[2] in fields ? {} : { [m[2]]: m[2] }), ...fields }, () => m[2], p => write(m[1], p))] : []),
+      txt('İçerik', () => v.text, t => { if (t.trim()) v.text = t; }), txt('Başlık', () => v.title, t => set(v, 'title', t)), txt('Biçim', () => v.format, t => set(v, 'format', t)), ...conditionPanel(v),
+      ...(el.values.length > 1 ? [buttons(['Kaldır', () => edit(() => { el.values.splice(el.values.indexOf(v), 1); }), { className: 'danger' }])] : [])));
+  }
+  out.push(pick('Değer ekle', { '': 'alan seç…', ...fields }, () => '', p => { if (p) el.values.push({ text: ['number', 'integer'].includes(fieldKind(p)) ? `{sum(${p})}` : `{count(${p})}`, title: p.split('.')[1] }); }));
+  const sides = ['top', 'right', 'bottom', 'left'];
+  for (const [key, title] of [['header', 'Başlık hücreleri'], ['cell', 'Değer hücreleri'], ['total', 'Toplam hücreleri']]) {
+    const o = el[key] ?? {}, put = f => v => { el[key] ??= o; f(v); };
+    out.push(heading(title), check('Kalın', () => o.font?.bold, put(v => { o.font = { ...(o.font ?? defaultsText().font) }; set(o.font, 'bold', v, false); })), num('Punto', () => (o.font ?? defaultsText().font).size, put(v => { o.font = { ...(o.font ?? defaultsText().font), size: v }; }), { min: 1 }),
+      check('Zemin', () => o.fill, put(v => set(o, 'fill', v ? '#E6EEEE' : ''))), ...(o.fill ? [color('Renk', () => o.fill, put(v => { o.fill = v; }))] : []),
+      ...(key === 'total' ? [] : [pick('Yatay', { left: 'Sola', center: 'Ortaya', right: 'Sağa' }, () => o.align ?? 'left', put(v => set(o, 'align', v, 'left'))), check('Kenarlık', () => o.border, put(v => { if (v) o.border = { color: '#93A3A9', width: 0.26, sides }; else delete o.border; }))]));
+  }
+  out.push(num('Satır yüksekliği', () => el.rowHeight ?? 6, v => { el.rowHeight = v; }, { min: 1 }), h('p', { className: 'hint' }, say('Satır ve sütunlar PDF basılırken veriden oluşur; sütun genişlikleri içeriğe göre ayarlanır.')));
+  return out;
+}
+
+function insertField(el, band = bandOf(el)) {
   const source = Object.keys(doc.data), totals = {};
-  const band = bandOf(el);
   if (['groupHeader', 'groupFooter', 'reportTitle', 'reportSummary', 'columnFooter', 'pageFooter'].includes(band?.type)) {
     for (const s of source) { totals[`count(${s})`] = say('Adet: {0}', s); for (const [f, { type }] of Object.entries(doc.data[s].fields)) if (type === 'number' || type === 'integer') totals[`sum(${s}.${f})`] = say('Toplam: {0}', `${s}.${f}`); }
   }
@@ -678,7 +844,7 @@ function reportPanel() {
   out.push(heading('Kâğıt (mm)'), pick('Boyut', sizes, () => p.size.join(), v => { p.size = v.split(',').map(Number); }),
     pair(num('En', () => p.size[0], v => { p.size[0] = v; }, { min: 10 }), num('Boy', () => p.size[1], v => { p.size[1] = v; }, { min: 10 })),
     heading('Kenar boşluğu (mm)'), pair(side('Üst', 0), side('Alt', 2), side('Sol', 3), side('Sağ', 1)),
-    heading('Sayılar'), pick('Ayraçlar', { ',.': '1.234,50', '.,': '1,234.50' }, () => (doc.numbers?.decimal ?? '.') + (doc.numbers?.group ?? ','), v => { doc.numbers = { decimal: v[0], group: v[1] }; }));
+    heading('Sayılar ve tarihler'), pick('Ay ve gün adları', { tr: 'Türkçe', en: 'English' }, () => doc.language ?? 'en', v => { doc.language = v; }), pick('Ayraçlar', { ',.': '1.234,50', '.,': '1,234.50' }, () => (doc.numbers?.decimal ?? '.') + (doc.numbers?.group ?? ','), v => { doc.numbers = { decimal: v[0], group: v[1] }; }));
   out.push(heading('Yazı tipleri'), h('p', { className: 'hint' }, say('Arial, Times New Roman ve Courier New hazır gelir. Başkasını kullanacaksan dosyasını yükle; sayfa kapanana kadar geçerlidir.')),
     buttons(['TTF yükle', () => pickFile('.ttf', guard(async f => { await Engine.addFont(new Uint8Array(await f.arrayBuffer())); status(say('{0} yüklendi.', f.name)); }))]));
   const unused = Object.entries(doc.data).flatMap(([s, d]) => Object.keys(d.fields).map(f => [s, f])), body = JSON.stringify(doc.pages);
