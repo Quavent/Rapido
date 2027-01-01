@@ -25,7 +25,7 @@ Henüz yok: hesaplamalı ifadeler, koşullu biçim, tablo/matrix, grafik, Excel/
 
 ## Tasarımcıyı dene
 
-[rapido.quavent.com/app/designer](https://rapido.quavent.com/app/designer/) adresinde kullan veya kendin derle. Derlemek için [Rust](https://rustup.rs) ve [Node.js](https://nodejs.org) gerekir.
+[rapido.quavent.com/app/designer](https://rapido.quavent.com/app/designer/) adresinde kullan veya [`rapido.html`](https://github.com/Quavent/Rapido/releases/latest/download/rapido.html) dosyasını indirip internetsiz çalıştır. Kendin derlemek için [Rust](https://rustup.rs) ve [Node.js](https://nodejs.org) gerekir.
 
 ```sh
 git clone https://github.com/Quavent/Rapido.git

@@ -1,8 +1,15 @@
-name: Test
+name: Test and release
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version part to increase
+        type: choice
+        options: [patch, minor, major]
+        default: patch
 permissions:
   contents: read
 jobs:
@@ -18,3 +25,65 @@ jobs:
       - run: cargo test --locked
         working-directory: converter
       - run: node designer/build.mjs
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: dist
+          path: |
+            dist/site
+            dist/rapido.html
+          if-no-files-found: error
+          retention-days: 3
+
+  # Only code that is already on main and passed the tests is released.
+  release:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'Quavent/Rapido'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Publish a release if the product changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          set -euo pipefail
+          last=$(git tag -l 'v*' --sort=-v:refname | head -n 1)
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$last" ] &&
+             git diff --quiet "$last" HEAD -- engine converter designer site examples docs; then
+            echo "Nothing to release since $last." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ -z "$last" ]; then next=v0.1.0; else
+            IFS=. read -r major minor patch <<< "${last#v}"
+            case "$BUMP" in
+              major) next="v$((major + 1)).0.0" ;;
+              minor) next="v$major.$((minor + 1)).0" ;;
+              *) next="v$major.$minor.$((patch + 1))" ;;
+            esac
+          fi
+          echo "$next" > dist/site/version.txt
+          mkdir out
+          tar -C dist/site --sort=name --owner=0 --group=0 --mode='u=rwX,go=rX' -czf out/rapido-site.tar.gz .
+          cp dist/rapido.html out/
+          (cd out && sha256sum -- * > SHA256SUMS)
+          {
+            echo "**rapido.html** is the whole designer in one file: download it, double-click it, use it offline."
+            echo "Or open it at https://rapido.quavent.com/app/designer/"
+            echo
+            echo "### Changes"
+            git log --no-merges --format='- %s (%h)' ${last:+"$last.."}HEAD
+          } > notes.md
+          gh release create "$next" --target "$GITHUB_SHA" --title "Rapido $next" --notes-file notes.md out/*
+          echo "Released $next" >> "$GITHUB_STEP_SUMMARY"

@@ -25,7 +25,7 @@ Not there yet: calculated expressions, conditional formatting, tables/matrix, ch
 
 ## Try the designer
 
-Use it online at [rapido.quavent.com/app/designer](https://rapido.quavent.com/app/designer/), or build it yourself. To build, you need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org).
+Use it online at [rapido.quavent.com/app/designer](https://rapido.quavent.com/app/designer/), or download [`rapido.html`](https://github.com/Quavent/Rapido/releases/latest/download/rapido.html) and use it offline. To build it yourself, you need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org).
 
 ```sh
 git clone https://github.com/Quavent/Rapido.git
@@ -77,6 +77,7 @@ Scripts, matrix objects and calculated expressions are not converted; they are l
 | `converter/` | FastReport `.frx` converter |
 | `bindings/dotnet/` | C# binding and example |
 | `site/` | Project website, built into `dist/site/` |
+| `deploy/` | Automatic deployment of the website |
 | `spec/` | `.qrpt` format and JSON Schema |
 | `examples/` | Example reports and made-up data |
 

@@ -1,0 +1,58 @@
+#!/bin/bash
+# GitHub'daki son sürümü siteye kurar. Yeni sürüm açılmazsa eskisine döner.
+# Sunucuya dışarıdan erişim veya GitHub'da saklanan bir anahtar gerekmez.
+set -euo pipefail
+umask 022
+
+repo=https://github.com/Quavent/Rapido
+root=/srv/rapido
+fetch=(curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120)
+
+exec 9> "$root/.lock"
+flock -n 9 || exit 0
+
+url=$("${fetch[@]}" --head --output /dev/null --write-out '%{url_effective}' "$repo/releases/latest")
+tag=${url##*/}
+if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Yayınlanmış sürüm yok."; exit 0; fi
+now=$(cat "$root/current/version.txt" 2>/dev/null || true)
+[ "$tag" != "$now" ] || exit 0
+if [ "$tag" = "$(cat "$root/.failed" 2>/dev/null || true)" ]; then echo "$tag daha önce açılmadı, atlanıyor."; exit 0; fi
+echo "Kuruluyor: ${now:-yok} -> $tag"
+
+work=$(mktemp -d "$root/releases/.new.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+"${fetch[@]}" --max-filesize 104857600 --output "$work/rapido-site.tar.gz" "$repo/releases/download/$tag/rapido-site.tar.gz"
+"${fetch[@]}" --max-filesize 65536 --output "$work/SHA256SUMS" "$repo/releases/download/$tag/SHA256SUMS"
+(cd "$work" && grep -E '^[0-9a-f]{64}  rapido-site\.tar\.gz$' SHA256SUMS | sha256sum --check --quiet --strict -)
+# Yalnızca normal dosya ve klasör kabul edilir; kısayol (symlink) ve aygıt dosyası olmaz.
+if tar -tvzf "$work/rapido-site.tar.gz" | grep -qv '^[-d]'; then echo "Arşivde beklenmeyen dosya türü var." >&2; exit 1; fi
+mkdir "$work/site"
+tar -C "$work/site" --no-same-owner --no-same-permissions -xzf "$work/rapido-site.tar.gz"
+for f in index.html app/designer/index.html app/designer/app.js app/designer/quavent.wasm; do
+  [ -s "$work/site/$f" ] || { echo "Arşivde $f yok." >&2; exit 1; }
+done
+[ "$(cat "$work/site/version.txt")" = "$tag" ] || { echo "Arşivin sürümü $tag değil." >&2; exit 1; }
+
+rm -rf "${root:?}/releases/$tag"
+mv "$work/site" "$root/releases/$tag"
+chmod 755 "$root/releases/$tag"
+old=$(readlink "$root/current" || true)
+switch() { ln -sfn "$1" "$root/current.new" && mv -T "$root/current.new" "$root/current"; }
+switch "releases/$tag"
+
+healthy() {
+  [ "$(curl -sf --max-time 5 http://127.0.0.1/version.txt)" = "$tag" ] &&
+    curl -sf --max-time 5 -o /dev/null http://127.0.0.1/ &&
+    curl -sf --max-time 5 -o /dev/null http://127.0.0.1/app/designer/
+}
+if ! healthy; then
+  echo "$tag açılmadı, önceki sürüme dönülüyor." >&2
+  echo "$tag" > "$root/.failed"
+  [ -z "$old" ] || switch "$old"
+  exit 1
+fi
+rm -f "$root/.failed"
+echo "Yayında: $tag"
+
+# Yayındaki dahil son üç sürüm kalır.
+ls -1t "$root/releases" | grep -vxF "$tag" | tail -n +3 | while read -r d; do rm -rf "${root:?}/releases/${d:?}"; done

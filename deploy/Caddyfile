@@ -1,0 +1,38 @@
+# HTTPS'i öndeki proxy (Cloudflare Tunnel) sağlar; burada yalnızca yerel ağdan HTTP dinlenir.
+:80 {
+	root * /srv/rapido/current
+	# Cloudflare üzerinden şifresiz gelen ziyaretçi HTTPS adresine gider.
+	@plain header X-Forwarded-Proto http
+	redir @plain https://{host}{uri} 301
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type text/*
+			header Content-Type application/json*
+			header Content-Type application/javascript*
+			header Content-Type application/xml*
+			header Content-Type application/wasm*
+			header Content-Type font/ttf*
+		}
+	}
+	redir /app /app/designer/
+	redir /app/ /app/designer/
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+		# Dosya adları sürüm taşımaz; tarayıcı her seferinde değişti mi diye sorar.
+		Cache-Control "no-cache"
+	}
+	@fonts path *.ttf
+	header @fonts Cache-Control "public, max-age=2592000"
+
+	file_server
+	handle_errors {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "{err.status_code} {err.status_text}"
+	}
+}
