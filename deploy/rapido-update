@@ -36,6 +36,7 @@ done
 rm -rf "${root:?}/releases/$tag"
 mv "$work/site" "$root/releases/$tag"
 chmod 755 "$root/releases/$tag"
+touch "$root/releases/$tag" # saklama sırası kurulum zamanına göre
 old=$(readlink "$root/current" || true)
 switch() { ln -sfn "$1" "$root/current.new" && mv -T "$root/current.new" "$root/current"; }
 switch "releases/$tag"
@@ -55,4 +56,4 @@ rm -f "$root/.failed"
 echo "Yayında: $tag"
 
 # Yayındaki dahil son üç sürüm kalır.
-ls -1t "$root/releases" | grep -vxF "$tag" | tail -n +3 | while read -r d; do rm -rf "${root:?}/releases/${d:?}"; done
+ls -1t "$root/releases" | tail -n +4 | while read -r d; do rm -rf "${root:?}/releases/${d:?}"; done
