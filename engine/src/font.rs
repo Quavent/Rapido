@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Yazı tipi bulma, ölçme ve satırlara bölme.
 use crate::model::Font;
 use fontdb::{Database, Family, Query, Style, Weight};

@@ -83,10 +83,17 @@ The user interface, messages and code comments are currently in Turkish. Help wi
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [contributor terms](CONTRIBUTOR_TERMS.md).
 
 ## License
 
-No license has been chosen yet. The bundled Arimo, Tinos and Cousine fonts are under the SIL Open Font License 1.1, see `designer/web/fonts/`.
+Rapido is free to use, including inside closed-source and commercial products, under the [Mozilla Public License 2.0](LICENSE).
+
+- You do not have to open your own application.
+- If you distribute modified Rapido files, you must make the source of those files available under the same license.
+
+This is a summary, the license text is what counts. The project may offer separate commercial licenses in the future; versions already released under MPL 2.0 stay available under it.
+
+The bundled Arimo, Tinos and Cousine fonts are under the SIL Open Font License 1.1, see `designer/web/fonts/`.
 
 FastReport is a trademark of its owner. This project is independent and not affiliated with or endorsed by Fast Reports.

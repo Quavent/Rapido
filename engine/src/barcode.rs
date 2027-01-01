@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Barkod verisini siyah/beyaz birimlere çevirir.
 use crate::model::{BarcodeKind, Ecc};
 use barcoders::sym::{code128::Code128, code39::Code39, ean13::EAN13, ean8::EAN8, tf::TF};

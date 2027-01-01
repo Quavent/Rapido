@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! FastReport .NET `.frx` -> Quavent `.qrpt`. Tanınmayan her öğe ve özellik bildirilir; sessizce atlanmaz.
 mod colors;
 mod format;

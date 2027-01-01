@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! .NET renk adları.
 const COLORS: &[(&str, u32)] = &[
     ("ActiveBorder", 0xB4B4B4),

@@ -18,3 +18,5 @@ The engine tests need Arial, Arimo, Liberation Sans or DejaVu Sans installed. / 
 **Never attach real reports or personal data.** `.frx` files often contain names, logos and connection strings; use made-up data. / **Gerçek rapor veya kişisel veri ekleme.** `.frx` dosyalarında ad, logo ve bağlantı bilgisi olabilir; uydurma veri kullan.
 
 Do not copy code, icons or documentation from commercial reporting products. / Ticari raporlama ürünlerinden kod, ikon veya belge kopyalama.
+
+Contributions are accepted under the [contributor terms](CONTRIBUTOR_TERMS.md): you keep your copyright, and the project owner may also license your contribution commercially. / Katkılar [katkı koşullarıyla](CONTRIBUTOR_TERMS.md) kabul edilir: telif hakkın sende kalır, proje sahibi katkını ticari olarak da lisanslayabilir.

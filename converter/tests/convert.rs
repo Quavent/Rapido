@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use frx2qrpt::convert;
 use serde_json::Value;
 

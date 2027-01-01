@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Resimleri PDF'e girecek hale getirir. JPEG yeniden sıkıştırılmadan aktarılır.
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use std::collections::HashMap;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use std::{env, fs, path::{Path, PathBuf}, process::exit};
 
 fn main() {

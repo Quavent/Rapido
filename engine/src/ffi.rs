@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Diğer dillerin kullandığı C arayüzü. Bkz. include/quavent.h
 use std::{panic::catch_unwind, ptr, slice, str};
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Motoru ve dönüştürücüyü tarayıcıya açar. Çağıran taraf: ../web/engine.js
 use serde_json::json;
 

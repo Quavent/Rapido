@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Bantları sayfalara yerleştirir. Ölçüler mm, başlangıç sayfanın sol üstü.
 use crate::{barcode::{self, Symbol}, data::{Data, Scope}, font::Fonts, model::*, picture::{Picture, Pictures}};
 use base64::{engine::general_purpose::STANDARD, Engine};

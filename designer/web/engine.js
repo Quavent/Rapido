@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 'use strict';
 /** Rust motoru ve .frx dönüştürücüsü. Her şey bu sayfanın içinde çalışır, hiçbir veri gönderilmez. */
 const Engine = (() => {

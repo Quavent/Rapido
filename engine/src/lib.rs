@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Quavent rapor motoru: .qrpt + JSON veri -> PDF.
 mod barcode;
 mod data;

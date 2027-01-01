@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Tasarımcıyı derler: dist/web (siteye konacak klasör) ve dist/rapido.html (tek dosya).
 // Kullanım: node build.mjs
 import { execFileSync } from 'node:child_process';

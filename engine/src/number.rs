@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Ondalık sayılar ve `#,##0.00` biçimleri. Para için ikili kayan nokta kullanılmaz.
 use crate::model::Numbers;
 use rust_decimal::{Decimal, RoundingStrategy};

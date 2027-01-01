@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 'use strict';
 const $ = id => document.getElementById(id);
 const PX = 96 / 25.4, PT = 25.4 / 72, GRID = 0.5;

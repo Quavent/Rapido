@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! .qrpt dosyasının karşılığı. Bilinmeyen özellikler hata verir, sessizce yok sayılmaz.
 use serde::Deserialize;
 use std::collections::BTreeMap;

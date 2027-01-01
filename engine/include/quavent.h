@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MPL-2.0 */
 #ifndef QUAVENT_H
 #define QUAVENT_H
 #include <stddef.h>

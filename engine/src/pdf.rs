@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Yerleşmiş sayfaları PDF olarak yazar.
 use crate::{font::Fonts, layout::*, model::*, picture::Pictures};
 use miniz_oxide::deflate::compress_to_vec_zlib;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! FastReport biçim ayarlarını `#,##0.00` tarzı desene çevirir.
 use crate::{Converter, Node};
 use serde_json::{json, Map, Value};

@@ -52,10 +52,17 @@ Paket henüz NuGet'te değil. `engine/` içinde `cargo build --release` çalış
 
 ## Katkı
 
-Hata bildirimi ve PR'lar açık: [CONTRIBUTING.md](CONTRIBUTING.md). Dosya biçiminin belgesi: [spec/FORMAT.md](spec/FORMAT.md).
+Hata bildirimi ve PR'lar açık: [CONTRIBUTING.md](CONTRIBUTING.md) ve [katkı koşulları](CONTRIBUTOR_TERMS.md). Dosya biçiminin belgesi: [spec/FORMAT.md](spec/FORMAT.md).
 
 ## Lisans
 
-Henüz seçilmedi. Birlikte gelen Arimo, Tinos ve Cousine yazı tipleri SIL OFL 1.1 lisanslıdır.
+Rapido, [Mozilla Public License 2.0](LICENSE) ile ücretsizdir; kapalı kaynaklı ve ticari ürünlerde de kullanılabilir.
+
+- Kendi uygulamanın kodunu açman gerekmez.
+- Değiştirdiğin Rapido dosyalarını dağıtırsan, o dosyaların kaynağını aynı lisansla erişilebilir yapman gerekir.
+
+Bu bir özettir, geçerli olan lisans metnidir. İleride ayrıca ticari lisans sunulabilir; MPL 2.0 ile yayınlanmış sürümler o lisansla erişilebilir kalır.
+
+Birlikte gelen Arimo, Tinos ve Cousine yazı tipleri SIL OFL 1.1 lisanslıdır.
 
 FastReport, sahibinin ticari markasıdır. Bu proje bağımsızdır; Fast Reports ile bağlantısı yoktur.

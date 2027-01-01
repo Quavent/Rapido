@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Uygulamanın verdiği satırlar, alan okuma, metin şablonları ve tarih biçimleri.
 use crate::{model::*, number};
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Timelike};
